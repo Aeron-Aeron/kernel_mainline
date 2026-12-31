@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config IIO_MTK_SENSORHUB
+	tristate "MediaTek SCP sensor hub"
+	depends on ARCH_MEDIATEK || COMPILE_TEST
+	depends on ARM64 && OF
+	select IIO_BUFFER
+	select IIO_KFIFO_BUF
+	select MFD_SYSCON
+	help
+	  Say yes here for the motion, light and proximity sensors of phones
+	  with a MediaTek MT6877. They are handled by a small extra processor,
+	  the SCP, whose firmware is loaded by the boot loader.
+
+	  To compile this driver as a module, choose M here: the module will
+	  be called mtk_sensorhub.
