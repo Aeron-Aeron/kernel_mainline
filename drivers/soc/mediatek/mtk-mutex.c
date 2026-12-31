@@ -91,6 +91,20 @@
 #define MT8192_MUTEX_MOD_DISP_OVL2_2L		16
 #define MT8192_MUTEX_MOD_DISP_RDMA4		17
 
+#define MT6877_MUTEX_MOD_DISP_OVL0		0
+#define MT6877_MUTEX_MOD_DISP_OVL0_2L		1
+#define MT6877_MUTEX_MOD_DISP_RDMA0		2
+#define MT6877_MUTEX_MOD_DISP_RSZ0		3
+#define MT6877_MUTEX_MOD_DISP_COLOR0		4
+#define MT6877_MUTEX_MOD_DISP_CCORR0		5
+#define MT6877_MUTEX_MOD_DISP_CCORR1		6
+#define MT6877_MUTEX_MOD_DISP_AAL0		7
+#define MT6877_MUTEX_MOD_DISP_GAMMA0		8
+#define MT6877_MUTEX_MOD_DISP_POSTMASK0		9
+#define MT6877_MUTEX_MOD_DISP_DITHER0		10
+#define MT6877_MUTEX_MOD_DISP_DSC0		13
+#define MT6877_MUTEX_MOD_DISP_DSI0		14
+
 #define MT8183_MUTEX_MOD_DISP_RDMA0		0
 #define MT8183_MUTEX_MOD_DISP_RDMA1		1
 #define MT8183_MUTEX_MOD_DISP_OVL0		9
@@ -356,6 +370,10 @@ struct mtk_mutex_data {
 	const u16 mutex_mod1_reg;
 	const u16 mutex_sof_reg;
 	const bool no_clk;
+	/* the bootloader leaves its own routing behind */
+	const bool clear_on_prepare;
+	/* the DSI output needs its MOD bit as well as the SOF source */
+	const bool sof_in_mod;
 };
 
 struct mtk_mutex_ctx {
@@ -566,6 +584,21 @@ static const u8 mt8192_mutex_mod[DDP_COMPONENT_ID_MAX] = {
 	[DDP_COMPONENT_OVL_2L2] = MT8192_MUTEX_MOD_DISP_OVL2_2L,
 	[DDP_COMPONENT_RDMA0] = MT8192_MUTEX_MOD_DISP_RDMA0,
 	[DDP_COMPONENT_RDMA4] = MT8192_MUTEX_MOD_DISP_RDMA4,
+};
+
+static const u8 mt6877_mutex_mod[DDP_COMPONENT_ID_MAX] = {
+	[DDP_COMPONENT_AAL0] = MT6877_MUTEX_MOD_DISP_AAL0,
+	[DDP_COMPONENT_CCORR] = MT6877_MUTEX_MOD_DISP_CCORR0,
+	[DDP_COMPONENT_CCORR1] = MT6877_MUTEX_MOD_DISP_CCORR1,
+	[DDP_COMPONENT_COLOR0] = MT6877_MUTEX_MOD_DISP_COLOR0,
+	[DDP_COMPONENT_DITHER0] = MT6877_MUTEX_MOD_DISP_DITHER0,
+	[DDP_COMPONENT_DSC0] = MT6877_MUTEX_MOD_DISP_DSC0,
+	[DDP_COMPONENT_GAMMA] = MT6877_MUTEX_MOD_DISP_GAMMA0,
+	[DDP_COMPONENT_POSTMASK0] = MT6877_MUTEX_MOD_DISP_POSTMASK0,
+	[DDP_COMPONENT_OVL0] = MT6877_MUTEX_MOD_DISP_OVL0,
+	[DDP_COMPONENT_OVL_2L0] = MT6877_MUTEX_MOD_DISP_OVL0_2L,
+	[DDP_COMPONENT_RDMA0] = MT6877_MUTEX_MOD_DISP_RDMA0,
+	[DDP_COMPONENT_DSI0] = MT6877_MUTEX_MOD_DISP_DSI0,
 };
 
 static const u8 mt8195_mutex_mod[DDP_COMPONENT_ID_MAX] = {
@@ -820,6 +853,16 @@ static const struct mtk_mutex_data mt8192_mutex_driver_data = {
 	.mutex_sof_reg = MT8183_MUTEX0_SOF0,
 };
 
+static const struct mtk_mutex_data mt6877_mutex_driver_data = {
+	.mutex_mod = mt6877_mutex_mod,
+	.mutex_sof = mt8183_mutex_sof,
+	.mutex_mod_reg = MT8183_MUTEX0_MOD0,
+	.mutex_mod1_reg = MT8183_MUTEX0_MOD1,
+	.mutex_sof_reg = MT8183_MUTEX0_SOF0,
+	.clear_on_prepare = true,
+	.sof_in_mod = true,
+};
+
 static const struct mtk_mutex_data mt8195_mutex_driver_data = {
 	.mutex_mod = mt8195_mutex_mod,
 	.mutex_sof = mt8195_mutex_sof,
@@ -875,7 +918,20 @@ int mtk_mutex_prepare(struct mtk_mutex *mutex)
 {
 	struct mtk_mutex_ctx *mtx = container_of(mutex, struct mtk_mutex_ctx,
 						 mutex[mutex->id]);
-	return clk_prepare_enable(mtx->clk);
+	int ret;
+
+	ret = clk_prepare_enable(mtx->clk);
+	if (ret)
+		return ret;
+
+	if (mtx->data->clear_on_prepare) {
+		writel_relaxed(0, mtx->regs + DISP_REG_MUTEX_MOD(mtx, 0, mutex->id));
+		writel_relaxed(0, mtx->regs + DISP_REG_MUTEX_MOD(mtx, 32, mutex->id));
+		writel_relaxed(0, mtx->regs +
+			       DISP_REG_MUTEX_SOF(mtx->data->mutex_sof_reg, mutex->id));
+	}
+
+	return 0;
 }
 EXPORT_SYMBOL_GPL(mtk_mutex_prepare);
 
@@ -887,14 +943,30 @@ void mtk_mutex_unprepare(struct mtk_mutex *mutex)
 }
 EXPORT_SYMBOL_GPL(mtk_mutex_unprepare);
 
+static void mtk_mutex_update_mod(struct mtk_mutex_ctx *mtx,
+				 struct mtk_mutex *mutex,
+				 enum mtk_ddp_comp_id id, bool enable)
+{
+	unsigned int reg;
+	unsigned int mod_id;
+	unsigned int offset;
+
+	offset = DISP_REG_MUTEX_MOD(mtx, mtx->data->mutex_mod[id], mutex->id);
+	mod_id = mtx->data->mutex_mod[id] % 32;
+	reg = readl_relaxed(mtx->regs + offset);
+	if (enable)
+		reg |= BIT(mod_id);
+	else
+		reg &= ~BIT(mod_id);
+	writel_relaxed(reg, mtx->regs + offset);
+}
+
 void mtk_mutex_add_comp(struct mtk_mutex *mutex,
 			enum mtk_ddp_comp_id id)
 {
 	struct mtk_mutex_ctx *mtx = container_of(mutex, struct mtk_mutex_ctx,
 						 mutex[mutex->id]);
-	unsigned int reg;
-	unsigned int sof_id, mod_id;
-	unsigned int offset;
+	unsigned int sof_id;
 
 	WARN_ON(&mtx->mutex[mutex->id] != mutex);
 
@@ -924,17 +996,16 @@ void mtk_mutex_add_comp(struct mtk_mutex *mutex,
 		sof_id = MUTEX_SOF_DP_INTF1;
 		break;
 	default:
-		offset = DISP_REG_MUTEX_MOD(mtx, mtx->data->mutex_mod[id], mutex->id);
-		mod_id = mtx->data->mutex_mod[id] % 32;
-		reg = readl_relaxed(mtx->regs + offset);
-		reg |= BIT(mod_id);
-		writel_relaxed(reg, mtx->regs + offset);
+		mtk_mutex_update_mod(mtx, mutex, id, true);
 		return;
 	}
 
 	writel_relaxed(mtx->data->mutex_sof[sof_id],
 		       mtx->regs +
 		       DISP_REG_MUTEX_SOF(mtx->data->mutex_sof_reg, mutex->id));
+
+	if (mtx->data->sof_in_mod)
+		mtk_mutex_update_mod(mtx, mutex, id, true);
 }
 EXPORT_SYMBOL_GPL(mtk_mutex_add_comp);
 
@@ -943,9 +1014,6 @@ void mtk_mutex_remove_comp(struct mtk_mutex *mutex,
 {
 	struct mtk_mutex_ctx *mtx = container_of(mutex, struct mtk_mutex_ctx,
 						 mutex[mutex->id]);
-	unsigned int reg;
-	unsigned int mod_id;
-	unsigned int offset;
 
 	WARN_ON(&mtx->mutex[mutex->id] != mutex);
 
@@ -962,13 +1030,11 @@ void mtk_mutex_remove_comp(struct mtk_mutex *mutex,
 			       mtx->regs +
 			       DISP_REG_MUTEX_SOF(mtx->data->mutex_sof_reg,
 						  mutex->id));
+		if (mtx->data->sof_in_mod)
+			mtk_mutex_update_mod(mtx, mutex, id, false);
 		break;
 	default:
-		offset = DISP_REG_MUTEX_MOD(mtx, mtx->data->mutex_mod[id], mutex->id);
-		mod_id = mtx->data->mutex_mod[id] % 32;
-		reg = readl_relaxed(mtx->regs + offset);
-		reg &= ~BIT(mod_id);
-		writel_relaxed(reg, mtx->regs + offset);
+		mtk_mutex_update_mod(mtx, mutex, id, false);
 		break;
 	}
 }
@@ -1134,6 +1200,7 @@ static const struct of_device_id mutex_driver_dt_match[] = {
 	{ .compatible = "mediatek,mt2701-disp-mutex", .data = &mt2701_mutex_driver_data },
 	{ .compatible = "mediatek,mt2712-disp-mutex", .data = &mt2712_mutex_driver_data },
 	{ .compatible = "mediatek,mt6795-disp-mutex", .data = &mt6795_mutex_driver_data },
+	{ .compatible = "mediatek,mt6877-disp-mutex", .data = &mt6877_mutex_driver_data },
 	{ .compatible = "mediatek,mt8167-disp-mutex", .data = &mt8167_mutex_driver_data },
 	{ .compatible = "mediatek,mt8173-disp-mutex", .data = &mt8173_mutex_driver_data },
 	{ .compatible = "mediatek,mt8183-disp-mutex", .data = &mt8183_mutex_driver_data },
