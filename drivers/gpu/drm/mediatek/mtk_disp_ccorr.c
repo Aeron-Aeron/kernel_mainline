@@ -28,9 +28,14 @@
 #define DISP_CCORR_COEF_2			0x0088
 #define DISP_CCORR_COEF_3			0x008C
 #define DISP_CCORR_COEF_4			0x0090
+#define DISP_CCORR_SHADOW_CTRL			0x00A0
+#define CCORR_READ_WRK_REG				BIT(0)
+#define CCORR_BYPASS_SHADOW				BIT(2)
 
 struct mtk_disp_ccorr_data {
 	u32 matrix_bits;
+	bool bypass_shadow;
+	bool relay_without_ctm;
 };
 
 struct mtk_disp_ccorr {
@@ -62,8 +67,12 @@ void mtk_ccorr_config(struct device *dev, unsigned int w,
 
 	mtk_ddp_write(cmdq_pkt, w << 16 | h, &ccorr->cmdq_reg, ccorr->regs,
 		      DISP_CCORR_SIZE);
-	mtk_ddp_write(cmdq_pkt, CCORR_ENGINE_EN, &ccorr->cmdq_reg, ccorr->regs,
-		      DISP_CCORR_CFG);
+	mtk_ddp_write(cmdq_pkt, ccorr->data->relay_without_ctm ?
+		      CCORR_RELAY_MODE | CCORR_ENGINE_EN : CCORR_ENGINE_EN,
+		      &ccorr->cmdq_reg, ccorr->regs, DISP_CCORR_CFG);
+	if (ccorr->data->bypass_shadow && !cmdq_pkt)
+		writel_relaxed(CCORR_BYPASS_SHADOW | CCORR_READ_WRK_REG,
+			       ccorr->regs + DISP_CCORR_SHADOW_CTRL);
 }
 
 void mtk_ccorr_start(struct device *dev)
@@ -91,8 +100,12 @@ void mtk_ccorr_ctm_set(struct device *dev, struct drm_crtc_state *state)
 	struct cmdq_pkt *cmdq_pkt = NULL;
 	u32 matrix_bits = ccorr->data->matrix_bits;
 
-	if (!blob)
+	if (!blob) {
+		if (ccorr->data->relay_without_ctm)
+			mtk_ddp_write(cmdq_pkt, CCORR_RELAY_MODE | CCORR_ENGINE_EN,
+				      &ccorr->cmdq_reg, ccorr->regs, DISP_CCORR_CFG);
 		return;
+	}
 
 	ctm = (struct drm_color_ctm *)blob->data;
 	input = ctm->matrix;
@@ -110,6 +123,9 @@ void mtk_ccorr_ctm_set(struct device *dev, struct drm_crtc_state *state)
 		      &ccorr->cmdq_reg, ccorr->regs, DISP_CCORR_COEF_3);
 	mtk_ddp_write(cmdq_pkt, coeffs[8] << 16,
 		      &ccorr->cmdq_reg, ccorr->regs, DISP_CCORR_COEF_4);
+	if (ccorr->data->relay_without_ctm)
+		mtk_ddp_write(cmdq_pkt, CCORR_ENGINE_EN, &ccorr->cmdq_reg,
+			      ccorr->regs, DISP_CCORR_CFG);
 }
 
 static int mtk_disp_ccorr_bind(struct device *dev, struct device *master,
@@ -177,7 +193,15 @@ static const struct mtk_disp_ccorr_data mt8192_ccorr_driver_data = {
 	.matrix_bits = 11,
 };
 
+static const struct mtk_disp_ccorr_data mt6877_ccorr_driver_data = {
+	.matrix_bits = 11,
+	.bypass_shadow = true,
+	.relay_without_ctm = true,
+};
+
 static const struct of_device_id mtk_disp_ccorr_driver_dt_match[] = {
+	{ .compatible = "mediatek,mt6877-disp-ccorr",
+	  .data = &mt6877_ccorr_driver_data},
 	{ .compatible = "mediatek,mt8183-disp-ccorr",
 	  .data = &mt8183_ccorr_driver_data},
 	{ .compatible = "mediatek,mt8192-disp-ccorr",

@@ -31,9 +31,14 @@
 #define DISP_AAL_GAMMA_LUT_B				GENMASK(9, 0)
 #define DISP_AAL_LUT_BITS			10
 #define DISP_AAL_LUT_SIZE			512
+#define DISP_AAL_SHADOW_CTRL			0x00f0
+#define AAL_BYPASS_SHADOW				BIT(0)
+#define AAL_READ_WRK_REG				BIT(2)
 
 struct mtk_disp_aal_data {
 	bool has_gamma;
+	bool bypass_shadow;
+	bool relay_without_lut;
 };
 
  /**
@@ -76,6 +81,12 @@ void mtk_aal_config(struct device *dev, unsigned int w,
 
 	mtk_ddp_write(cmdq_pkt, sz, &aal->cmdq_reg, aal->regs, DISP_AAL_SIZE);
 	mtk_ddp_write(cmdq_pkt, sz, &aal->cmdq_reg, aal->regs, DISP_AAL_OUTPUT_SIZE);
+	if (aal->data && aal->data->relay_without_lut)
+		mtk_ddp_write(cmdq_pkt, AAL_RELAY_MODE, &aal->cmdq_reg,
+			      aal->regs, DISP_AAL_CFG);
+	if (aal->data && aal->data->bypass_shadow && !cmdq_pkt)
+		writel_relaxed(AAL_BYPASS_SHADOW | AAL_READ_WRK_REG,
+			       aal->regs + DISP_AAL_SHADOW_CTRL);
 }
 
 /**
@@ -205,11 +216,17 @@ static void mtk_disp_aal_remove(struct platform_device *pdev)
 	component_del(&pdev->dev, &mtk_disp_aal_component_ops);
 }
 
+static const struct mtk_disp_aal_data mt6877_aal_driver_data = {
+	.bypass_shadow = true,
+	.relay_without_lut = true,
+};
+
 static const struct mtk_disp_aal_data mt8173_aal_driver_data = {
 	.has_gamma = true,
 };
 
 static const struct of_device_id mtk_disp_aal_driver_dt_match[] = {
+	{ .compatible = "mediatek,mt6877-disp-aal", .data = &mt6877_aal_driver_data },
 	{ .compatible = "mediatek,mt8173-disp-aal", .data = &mt8173_aal_driver_data },
 	{ .compatible = "mediatek,mt8183-disp-aal" },
 	{ /* sentinel */ }
