@@ -155,6 +155,7 @@ static void ssusb_mode_sw_work(struct work_struct *work)
 		ssusb_set_force_mode(ssusb, MTU3_DR_FORCE_HOST);
 		mtu3_stop(mtu);
 		switch_port_to_host(ssusb);
+		ssusb_set_force_vbus(ssusb, false);
 		ssusb_set_vbus(otg_sx, 1);
 		ssusb->is_host = true;
 		break;
@@ -163,6 +164,7 @@ static void ssusb_mode_sw_work(struct work_struct *work)
 		ssusb->is_host = false;
 		ssusb_set_vbus(otg_sx, 0);
 		switch_port_to_device(ssusb);
+		ssusb_set_force_vbus(ssusb, true);
 		mtu3_start(mtu);
 		break;
 	case USB_ROLE_NONE:
