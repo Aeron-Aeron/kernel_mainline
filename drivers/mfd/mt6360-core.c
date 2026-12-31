@@ -31,6 +31,7 @@ struct mt6360_ddata {
 	struct regmap_irq_chip_data *irq_data;
 	unsigned int chip_rev;
 	u8 crc8_tbl[CRC8_TABLE_SIZE];
+	bool skip_read_crc;
 };
 
 #define MT6360_TCPC_SLAVEID		0x4E
@@ -416,7 +417,7 @@ static int mt6360_regmap_read(void *context, const void *reg, size_t reg_size,
 	i2c = ddata->i2c[bank];
 
 	if (bank == MT6360_SLAVE_PMIC || bank == MT6360_SLAVE_LDO) {
-		crc_needed = true;
+		crc_needed = !ddata->skip_read_crc;
 		ret = mt6360_xlate_pmicldo_addr(&reg_addr, val_size);
 		if (ret < 0)
 			return ret;
@@ -536,6 +537,8 @@ static int mt6360_probe(struct i2c_client *client)
 		return -ENOMEM;
 
 	ddata->dev = &client->dev;
+	ddata->skip_read_crc = device_property_read_bool(&client->dev,
+							 "mediatek,skip-read-crc");
 	i2c_set_clientdata(client, ddata);
 
 	for (i = 0; i < MT6360_SLAVE_MAX - 1; i++) {
