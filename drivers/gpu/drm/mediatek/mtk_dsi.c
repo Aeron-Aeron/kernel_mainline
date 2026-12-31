@@ -217,6 +217,7 @@ struct mtk_dsi {
 	struct clk *engine_clk;
 	struct clk *digital_clk;
 	struct clk *hs_clk;
+	struct reset_control *rst;
 
 	u32 data_rate;
 	unsigned long hs_rate;
@@ -813,6 +814,14 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 		goto err_disable_engine_clk;
 	}
 
+	if (dsi->rst) {
+		ret = reset_control_reset(dsi->rst);
+		if (ret < 0) {
+			dev_err(dev, "Failed to reset DSI: %d\n", ret);
+			goto err_disable_digital_clk;
+		}
+	}
+
 	mtk_dsi_enable(dsi);
 
 	if (dsi->driver_data->has_shadow_ctl)
@@ -828,6 +837,8 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 	mtk_dsi_set_interrupt_enable(dsi);
 
 	return 0;
+err_disable_digital_clk:
+	clk_disable_unprepare(dsi->digital_clk);
 err_disable_engine_clk:
 	clk_disable_unprepare(dsi->engine_clk);
 err_phy_power_off:
@@ -1072,7 +1083,13 @@ static int mtk_dsi_bind(struct device *dev, struct device *master, void *data)
 	if (ret)
 		return ret;
 
-	return device_reset_optional(dev);
+	if (dsi->rst) {
+		ret = reset_control_reset(dsi->rst);
+		if (ret)
+			return ret;
+	}
+
+	return 0;
 }
 
 static void mtk_dsi_unbind(struct device *dev, struct device *master,
@@ -1342,6 +1359,11 @@ static int mtk_dsi_probe(struct platform_device *pdev)
 	dsi->phy = devm_phy_get(dev, "dphy");
 	if (IS_ERR(dsi->phy))
 		return dev_err_probe(dev, PTR_ERR(dsi->phy), "Failed to get MIPI-DPHY\n");
+
+	dsi->rst = devm_reset_control_get_optional_exclusive(dev, NULL);
+	if (IS_ERR(dsi->rst))
+		return dev_err_probe(dev, PTR_ERR(dsi->rst),
+				     "Failed to get DSI reset control\n");
 
 	irq_num = platform_get_irq(pdev, 0);
 	if (irq_num < 0)
