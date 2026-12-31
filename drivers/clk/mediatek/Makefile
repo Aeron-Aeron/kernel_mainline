@@ -176,3 +176,4 @@ obj-$(CONFIG_COMMON_CLK_MT8516_AUDSYS) += clk-mt8516-aud.o
 obj-$(CONFIG_COMMON_CLK_MT6877) += clk-mt6877.o clk-mt6877-apmixedsys.o
 obj-$(CONFIG_COMMON_CLK_MT6877_MCUSYS) += clk-mt6877-mcu.o
 obj-$(CONFIG_COMMON_CLK_MT6877_IMP_IIC_WRAP) += clk-mt6877-imp_iic_wrap.o
+obj-$(CONFIG_COMMON_CLK_MT6877_MFG) += clk-mt6877-mfg.o
