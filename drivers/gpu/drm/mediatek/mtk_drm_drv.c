@@ -37,8 +37,36 @@
 #define DRIVER_MAJOR 1
 #define DRIVER_MINOR 0
 
+static void mtk_drm_atomic_commit_tail(struct drm_atomic_commit *state)
+{
+	struct mtk_drm_private *private = state->dev->dev_private;
+	struct drm_crtc *crtc;
+	struct drm_crtc_state *old_crtc_state, *new_crtc_state;
+	int i;
+
+	/*
+	 * Disable CRTC planes and wait for one vblank while the DSI link is
+	 * still active, because drm_atomic_helper_commit_modeset_disables()
+	 * stops encoder bridges before calling crtc->atomic_disable().
+	 */
+	for_each_oldnew_crtc_in_state(state, crtc, old_crtc_state,
+				      new_crtc_state, i) {
+		if (!private->data->planes_off_first)
+			break;
+		if (!drm_atomic_crtc_needs_modeset(new_crtc_state))
+			continue;
+		if (!old_crtc_state->active &&
+		    !old_crtc_state->self_refresh_active)
+			continue;
+
+		mtk_crtc_prepare_disable(crtc);
+	}
+
+	drm_atomic_helper_commit_tail_rpm(state);
+}
+
 static const struct drm_mode_config_helper_funcs mtk_drm_mode_config_helpers = {
-	.atomic_commit_tail = drm_atomic_helper_commit_tail_rpm,
+	.atomic_commit_tail = mtk_drm_atomic_commit_tail,
 };
 
 static struct drm_framebuffer *

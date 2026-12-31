@@ -41,6 +41,7 @@
 struct mtk_crtc {
 	struct drm_crtc			base;
 	bool				enabled;
+	bool				planes_disabled;
 
 	bool				pending_needs_vblank;
 	struct drm_pending_vblank_event	*event;
@@ -809,19 +810,23 @@ static void mtk_crtc_atomic_enable(struct drm_crtc *crtc,
 	}
 
 	drm_crtc_vblank_on(crtc);
+	mtk_crtc->planes_disabled = false;
 	mtk_crtc->enabled = true;
 }
 
-static void mtk_crtc_atomic_disable(struct drm_crtc *crtc,
-				    struct drm_atomic_commit *state)
+/**
+ * mtk_crtc_prepare_disable - flush plane disable and wait one vblank
+ * @crtc: CRTC being disabled
+ *
+ * Disables all active OVL layers and waits one vblank while the downstream
+ * DSI/encoder link is still clocking frame syncs.
+ */
+void mtk_crtc_prepare_disable(struct drm_crtc *crtc)
 {
 	struct mtk_crtc *mtk_crtc = to_mtk_crtc(crtc);
-	struct mtk_ddp_comp *comp = mtk_crtc->ddp_comp[0];
-	struct drm_device *dev = mtk_crtc->base.dev;
 	int i;
 
-	drm_dbg_driver(dev, "%s %d\n", __func__, crtc->base.id);
-	if (!mtk_crtc->enabled)
+	if (!mtk_crtc->enabled || mtk_crtc->planes_disabled)
 		return;
 
 	/* Set all pending plane state to disabled */
@@ -845,6 +850,22 @@ static void mtk_crtc_atomic_disable(struct drm_crtc *crtc,
 #endif
 	/* Wait for planes to be disabled */
 	drm_crtc_wait_one_vblank(crtc);
+	mtk_crtc->planes_disabled = true;
+}
+
+static void mtk_crtc_atomic_disable(struct drm_crtc *crtc,
+				    struct drm_atomic_commit *state)
+{
+	struct mtk_crtc *mtk_crtc = to_mtk_crtc(crtc);
+	struct mtk_ddp_comp *comp = mtk_crtc->ddp_comp[0];
+	struct drm_device *dev = mtk_crtc->base.dev;
+
+	drm_dbg_driver(dev, "%s %d\n", __func__, crtc->base.id);
+	if (!mtk_crtc->enabled)
+		return;
+
+	mtk_crtc_prepare_disable(crtc);
+	mtk_crtc->planes_disabled = false;
 
 	drm_crtc_vblank_off(crtc);
 	mtk_crtc_ddp_hw_fini(mtk_crtc);
