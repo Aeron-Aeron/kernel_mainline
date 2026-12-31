@@ -737,18 +737,49 @@ static irqreturn_t mtk_dsi_irq(int irq, void *dev_id)
 	return IRQ_HANDLED;
 }
 
+static int mtk_dsi_wait_idle(struct mtk_dsi *dsi)
+{
+	u32 val;
+
+	if (readl_poll_timeout(dsi->regs + DSI_INTSTA, val, !(val & DSI_BUSY),
+			       100, 100000)) {
+		drm_err(dsi->bridge.dev, "failed to switch cmd mode\n");
+		return -ETIME;
+	}
+
+	return 0;
+}
+
 static s32 mtk_dsi_switch_to_cmd_mode(struct mtk_dsi *dsi, u8 irq_flag, u32 t)
 {
+	/*
+	 * If video mode or DSI_START is already stopped, VM_DONE will never
+	 * fire; ensure command mode is selected and poll for idle directly.
+	 */
+	if (!(readl(dsi->regs + DSI_MODE_CTRL) & MODE) ||
+	    !(readl(dsi->regs + DSI_START) & BIT(0))) {
+		mtk_dsi_set_cmd_mode(dsi);
+		mtk_dsi_stop(dsi);
+		return mtk_dsi_wait_idle(dsi);
+	}
+
 	mtk_dsi_irq_data_clear(dsi, irq_flag);
 	mtk_dsi_set_cmd_mode(dsi);
-	struct drm_device *drm = dsi->bridge.dev;
+	/*
+	 * Clear DSI_START before waiting for VM_DONE so the video frame ends
+	 * cleanly at the frame boundary instead of timing out mid-frame.
+	 */
+	mtk_dsi_stop(dsi);
 
 	if (!mtk_dsi_wait_for_irq_done(dsi, irq_flag, t)) {
-		drm_err(drm, "failed to switch cmd mode\n");
-		return -ETIME;
-	} else {
-		return 0;
+		int ret = mtk_dsi_wait_idle(dsi);
+
+		if (ret)
+			return ret;
+		mtk_dsi_reset_engine(dsi);
 	}
+
+	return 0;
 }
 
 static void mtk_dsi_lane_ready(struct mtk_dsi *dsi)
@@ -829,6 +860,10 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 		       dsi->regs + dsi->driver_data->reg_shadow_dbg_off);
 
 	mtk_dsi_reset_engine(dsi);
+	mtk_dsi_set_cmd_mode(dsi);
+	mtk_dsi_clk_hs_mode(dsi, 0);
+	writel(0, dsi->regs + DSI_INTSTA);
+	dsi->irq_data = 0;
 	mtk_dsi_phy_timconfig(dsi);
 
 	mtk_dsi_ps_control(dsi, true);
@@ -864,8 +899,6 @@ static void mtk_dsi_poweroff(struct mtk_dsi *dsi)
 	 * after dsi is fully set.
 	 */
 	mtk_dsi_stop(dsi);
-
-	mtk_dsi_switch_to_cmd_mode(dsi, VM_DONE_INT_FLAG, 500);
 	mtk_dsi_reset_engine(dsi);
 	mtk_dsi_lane0_ulp_mode_enter(dsi);
 	mtk_dsi_clk_ulp_mode_enter(dsi);
@@ -900,6 +933,9 @@ static void mtk_output_dsi_disable(struct mtk_dsi *dsi)
 	if (!dsi->enabled)
 		return;
 
+	mtk_dsi_switch_to_cmd_mode(dsi, VM_DONE_INT_FLAG, 500);
+	mtk_dsi_stop(dsi);
+	mtk_dsi_clk_hs_mode(dsi, 0);
 	dsi->enabled = false;
 }
 
@@ -1255,15 +1291,27 @@ static ssize_t mtk_dsi_host_transfer(struct mipi_dsi_host *host,
 	u8 read_data[16];
 	void *src_addr;
 	u8 irq_flag = CMD_DONE_INT_FLAG;
+	bool hs_clk = false;
 	u32 dsi_mode;
 	int ret, i;
 
 	dsi_mode = readl(dsi->regs + DSI_MODE_CTRL);
 	if (dsi_mode & MODE) {
-		mtk_dsi_stop(dsi);
-		ret = mtk_dsi_switch_to_cmd_mode(dsi, VM_DONE_INT_FLAG, 500);
-		if (ret)
-			goto restore_dsi_mode;
+		if (dsi->enabled || (readl(dsi->regs + DSI_START) & BIT(0))) {
+			ret = mtk_dsi_switch_to_cmd_mode(dsi, VM_DONE_INT_FLAG, 500);
+			if (ret)
+				goto restore_dsi_mode;
+			mtk_dsi_stop(dsi);
+		} else {
+			/*
+			 * LK may leave the controller in video mode with its splash
+			 * active. During initial panel setup Linux has not started a
+			 * frame yet, so there is no VM_DONE IRQ to wait for.
+			 */
+			mtk_dsi_set_cmd_mode(dsi);
+		}
+		hs_clk = mtk_dsi_clk_hs_state(dsi);
+		mtk_dsi_clk_hs_mode(dsi, 0);
 	}
 
 	if (MTK_DSI_HOST_IS_READ(msg->type))
@@ -1309,7 +1357,9 @@ static ssize_t mtk_dsi_host_transfer(struct mipi_dsi_host *host,
 		 recv_cnt, *((u8 *)(msg->tx_buf)));
 
 restore_dsi_mode:
-	if (dsi_mode & MODE) {
+	if ((dsi_mode & MODE) && dsi->enabled) {
+		if (hs_clk)
+			mtk_dsi_clk_hs_mode(dsi, 1);
 		mtk_dsi_set_mode(dsi);
 		mtk_dsi_start(dsi);
 	}
