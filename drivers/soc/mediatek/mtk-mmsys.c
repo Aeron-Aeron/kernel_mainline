@@ -151,6 +151,8 @@ static const struct mtk_mmsys_driver_data mt6877_mmsys_driver_data = {
 	.num_routes = ARRAY_SIZE(mmsys_mt6877_routing_table),
 	.sw0_rst_offset = MT8186_MMSYS_SW0_RST_B,
 	.num_resets = 32,
+	.boot_link_rst = MT6877_MMSYS_RST_DSI0,
+	.boot_path_rst = MT6877_MMSYS_RST_DISP_PATH,
 };
 
 static const struct mtk_mmsys_driver_data mt8365_mmsys_driver_data = {
@@ -395,6 +397,26 @@ static const struct reset_control_ops mtk_mmsys_reset_ops = {
 	.reset = mtk_mmsys_reset,
 };
 
+/*
+ * The bootloader leaves its splash on. It reads memory by physical address, so
+ * it faults as soon as the IOMMU takes over, and the fault can't be cleared
+ * once the display clocks go off.
+ */
+static void mtk_mmsys_stop_splash(struct mtk_mmsys *mmsys)
+{
+	void __iomem *rst = mmsys->regs + mmsys->data->sw0_rst_offset;
+	u32 link = mmsys->data->boot_link_rst;
+	u32 path = mmsys->data->boot_path_rst;
+	u32 val = readl(rst);
+
+	/* Without the link nothing asks for new lines and the reads run dry */
+	writel(val & ~link, rst);
+	usleep_range(2000, 2100);
+	writel(val & ~(link | path), rst);
+	usleep_range(10, 20);
+	writel(val | link | path, rst);
+}
+
 static int mtk_mmsys_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -415,6 +437,9 @@ static int mtk_mmsys_probe(struct platform_device *pdev)
 	}
 
 	mmsys->data = of_device_get_match_data(&pdev->dev);
+
+	if (mmsys->data->boot_link_rst)
+		mtk_mmsys_stop_splash(mmsys);
 
 	if (mmsys->data->num_resets > 0) {
 		spin_lock_init(&mmsys->lock);

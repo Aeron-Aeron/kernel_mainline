@@ -16,6 +16,11 @@
 #define MT6877_DISP_DSI0_SEL_IN				0xf30
 #define MT6877_DISP_WDMA0_SEL_IN			0xf34
 
+/* The resets use the same bits as the clock gates, these skip the SMI and IOMMU */
+#define MT6877_MMSYS_RST_DSI0				BIT(19)
+#define MT6877_MMSYS_RST_DISP_PATH			(BIT(0) | GENMASK(10, 2) | GENMASK(16, 13) | \
+							 BIT(18) | BIT(23) | GENMASK(26, 25))
+
 #define MT6877_OVL0_2L_MOUT_TO_DISP_RDMA0_SEL		BIT(0)
 #define MT6877_OVL0_MOUT_TO_DISP_RDMA0_SEL		BIT(0)
 #define MT6877_DITHER0_MOUT_TO_DISP_BYPASS_SPR0_SEL	BIT(0)

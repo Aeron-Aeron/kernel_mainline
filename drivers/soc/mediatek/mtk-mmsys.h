@@ -144,6 +144,8 @@ struct mtk_mmsys_driver_data {
 	const u16 sw0_rst_offset;
 	const u8 *rst_tb;
 	const u32 num_resets;
+	const u32 boot_link_rst;
+	const u32 boot_path_rst;
 	const bool is_vppsys;
 	const u8 vsync_len;
 };
