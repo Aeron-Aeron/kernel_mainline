@@ -573,6 +573,23 @@
 			#clock-cells = <1>;
 		};
 
+		scp: sensorhub@10500000 {
+			compatible = "mediatek,mt6877-sensorhub";
+			reg = <0 0x10500000 0 0x100000>,
+			      <0 0x10724000 0 0x1000>,
+			      <0 0x10730000 0 0x1000>,
+			      <0 0x107fc000 0 0x1000>,
+			      <0 0x107fd000 0 0x1000>;
+			reg-names = "sram", "cfg", "core", "mbox1", "mbox2";
+			interrupts = <GIC_SPI 522 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 525 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 526 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "wdt", "mbox1", "mbox2";
+			clocks = <&topckgen CLK_TOP_SCP_SEL>;
+			mediatek,infracfg = <&infracfg>;
+			status = "disabled";
+		};
+
 		btif: serial@1100c000 {
 			compatible = "mediatek,btif";
 			reg = <0 0x1100c000 0 0x100>,
