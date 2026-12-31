@@ -3,9 +3,9 @@
  * Panel driver for the Xiaomi Ruby (Redmi Note 11 Pro 5G) DSI panels.
  *
  * Three panel variants are supported:
- *   - V1 (m16-42-0d-0a): 1080x2400, DSC video burst, 60/90/120Hz
- *   - V2 (m16-36-02-0b): 1080x2400, DSC video burst, 60/90/120Hz
- *   - V3 (m16-45-02-0c): 1080x2400, DSC video burst, 60/90/120Hz
+ *   - V1 (m16-42-0d-0a): 1080x2400, DSC video burst, 60/120Hz
+ *   - V2 (m16-36-02-0b): 1080x2400, DSC video burst, 60/120Hz
+ *   - V3 (m16-45-02-0c): 1080x2400, DSC video burst, 60/120Hz
  *
  * Init sequences taken from the Xiaomi vendor kernel.
  */
@@ -75,7 +75,7 @@ static inline struct ruby_panel *to_ruby_panel(struct drm_panel *panel)
 static int ruby_panel_v1_init(struct ruby_panel *panel, unsigned int vrefresh)
 {
 	struct mipi_dsi_multi_context ctx = { .dsi = panel->dsi };
-	u8 fps_val = vrefresh == 120 ? 0x02 : (vrefresh == 90 ? 0x01 : 0x00);
+	u8 fps_val = vrefresh == 120 ? 0x02 : 0x00;
 
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0x53, 0x20);
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0x51, 0x00, 0x00);
@@ -193,7 +193,7 @@ static int ruby_panel_v1_init(struct ruby_panel *panel, unsigned int vrefresh)
 static int ruby_panel_v2_init(struct ruby_panel *panel, unsigned int vrefresh)
 {
 	struct mipi_dsi_multi_context ctx = { .dsi = panel->dsi };
-	u8 fps_val = (vrefresh == 120 || vrefresh == 90) ? 0x01 : 0x02;
+	u8 fps_val = vrefresh == 120 ? 0x01 : 0x02;
 
 	/* Source optimize */
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0xff, 0xaa, 0x55, 0xa5, 0x80);
@@ -272,7 +272,7 @@ static int ruby_panel_v2_init(struct ruby_panel *panel, unsigned int vrefresh)
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0xb2, 0x08);
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0x6f, 0x05);
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0xb2, 0x04, 0x04);
-	/* Refresh rate (0x02 = 60Hz, 0x01 = 90/120Hz) */
+	/* Refresh rate (0x02 = 60Hz, 0x01 = 120Hz) */
 	mipi_dsi_dcs_write_var_seq_multi(&ctx, 0x2f, fps_val);
 	/* GIR off */
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0x5f, 0x01);
@@ -335,7 +335,7 @@ static int ruby_panel_v2_init(struct ruby_panel *panel, unsigned int vrefresh)
 static int ruby_panel_v3_init(struct ruby_panel *panel, unsigned int vrefresh)
 {
 	struct mipi_dsi_multi_context ctx = { .dsi = panel->dsi };
-	u8 fps_val = (vrefresh == 120 || vrefresh == 90) ? 0x01 : 0x02;
+	u8 fps_val = vrefresh == 120 ? 0x01 : 0x02;
 
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0x3b, 0x00, 0x0c, 0x00, 0x34);
 	/* Source optimize */
@@ -366,7 +366,7 @@ static int ruby_panel_v3_init(struct ruby_panel *panel, unsigned int vrefresh)
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0x71, 0x00);
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0x8d,
 		0x00, 0x00, 0x04, 0x37, 0x00, 0x00, 0x09, 0x5f);
-	/* Refresh rate (0x02 = 60Hz, 0x01 = 90/120Hz) */
+	/* Refresh rate (0x02 = 60Hz, 0x01 = 120Hz) */
 	mipi_dsi_dcs_write_var_seq_multi(&ctx, 0x2f, fps_val);
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0x2a, 0x00, 0x00, 0x04, 0x37);
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0x2b, 0x00, 0x00, 0x09, 0x5f);
@@ -472,17 +472,6 @@ static const struct drm_display_mode ruby_v1_modes[] = {
 		.vsync_end = 2400 + 20 + 4,
 		.vtotal = 2400 + 20 + 4 + 8,
 	},
-	{ /* 90Hz */
-		.clock = 327759,
-		.hdisplay = 1080,
-		.hsync_start = 1080 + 20,
-		.hsync_end = 1080 + 20 + 8,
-		.htotal = 1080 + 20 + 8 + 16,
-		.vdisplay = 2400,
-		.vsync_start = 2400 + 828,
-		.vsync_end = 2400 + 828 + 4,
-		.vtotal = 2400 + 828 + 4 + 8,
-	},
 };
 
 /* Panel V2 modes */
@@ -497,17 +486,6 @@ static const struct drm_display_mode ruby_v2_modes[] = {
 		.vsync_start = 2400 + 20,
 		.vsync_end = 2400 + 20 + 4,
 		.vtotal = 2400 + 20 + 4 + 8,
-	},
-	{ /* 90Hz */
-		.clock = 325201,
-		.hdisplay = 1080,
-		.hsync_start = 1080 + 28,
-		.hsync_end = 1080 + 28 + 8,
-		.htotal = 1080 + 28 + 8 + 16,
-		.vdisplay = 2400,
-		.vsync_start = 2400 + 780,
-		.vsync_end = 2400 + 780 + 4,
-		.vtotal = 2400 + 780 + 4 + 8,
 	},
 	{ /* 60Hz */
 		.clock = 328029,
@@ -534,17 +512,6 @@ static const struct drm_display_mode ruby_v3_modes[] = {
 		.vsync_start = 2400 + 52,
 		.vsync_end = 2400 + 52 + 4,
 		.vtotal = 2400 + 52 + 4 + 8,
-	},
-	{ /* 90Hz */
-		.clock = 328316,
-		.hdisplay = 1080,
-		.hsync_start = 1080 + 20,
-		.hsync_end = 1080 + 20 + 8,
-		.htotal = 1080 + 20 + 8 + 16,
-		.vdisplay = 2400,
-		.vsync_start = 2400 + 822,
-		.vsync_end = 2400 + 822 + 4,
-		.vtotal = 2400 + 822 + 4 + 8,
 	},
 	{ /* 60Hz */
 		.clock = 331162,
