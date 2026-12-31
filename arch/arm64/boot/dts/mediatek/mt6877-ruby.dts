@@ -364,8 +364,8 @@
 	mt6360_irq_pins: mt6360-irq-pins {
 		pins-irq {
 			pinmux = <PINMUX_GPIO4__FUNC_GPIO4>,
-				 <PINMUX_GPIO24__FUNC_GPIO24>;
-			bias-disable;
+				 <PINMUX_GPIO5__FUNC_GPIO5>;
+			bias-pull-up;
 			input-enable;
 		};
 	};
@@ -417,7 +417,7 @@
 
 		tcpc {
 			compatible = "mediatek,mt6360-tcpc";
-			interrupts-extended = <&pio 24 IRQ_TYPE_LEVEL_LOW>;
+			interrupts-extended = <&pio 5 IRQ_TYPE_LEVEL_LOW>;
 			interrupt-names = "PD_IRQB";
 
 			connector {
