@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config MTK_CONNSYS
+	tristate "MediaTek MT6877 Wi-Fi and Bluetooth"
+	depends on ARCH_MEDIATEK || COMPILE_TEST
+	depends on m && ARM64 && OF && INET && IPV6
+	depends on CFG80211 && BT && IIO && MFD_MT6397
+	select CRYPTO
+	help
+	  MediaTek's drivers for the radio in the MT6877 (Dimensity 900, 1080
+	  and 7050). It needs the firmware from the device's vendor partition.
+
+	  This builds the modules btif, conninfra, connfem, wmt_wifi,
+	  wlan_gen4m and btmtk_conn.
