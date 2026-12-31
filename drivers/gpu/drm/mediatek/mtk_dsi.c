@@ -198,6 +198,7 @@ struct mtk_dsi_driver_data {
 	bool has_size_ctl;
 	bool cmdq_long_packet_ctl;
 	bool support_per_frame_lp;
+	bool dphy_timing_mt6877;
 };
 
 struct mtk_dsi {
@@ -252,23 +253,49 @@ static void mtk_dsi_phy_timconfig(struct mtk_dsi *dsi)
 	u32 timcon0, timcon1, timcon2, timcon3;
 	u32 data_rate_mhz = DIV_ROUND_UP(dsi->data_rate, HZ_PER_MHZ);
 	struct mtk_phy_timing *timing = &dsi->phy_timing;
+	u32 cont_det = 0;
 
-	timing->lpx = (60 * data_rate_mhz / (8 * 1000)) + 1;
-	timing->da_hs_prepare = (80 * data_rate_mhz + 4 * 1000) / 8000;
-	timing->da_hs_zero = (170 * data_rate_mhz + 10 * 1000) / 8000 + 1 -
-			     timing->da_hs_prepare;
-	timing->da_hs_trail = timing->da_hs_prepare + 1;
+	if (dsi->driver_data->dphy_timing_mt6877) {
+		u32 ui = 1000 / data_rate_mhz + 1;
+		u32 cycle_time = 8000 / data_rate_mhz + 1;
 
-	timing->ta_go = 4 * timing->lpx - 2;
-	timing->ta_sure = timing->lpx + 2;
-	timing->ta_get = 4 * timing->lpx;
-	timing->da_hs_exit = 2 * timing->lpx + 1;
+		timing->lpx = DIV_ROUND_UP(data_rate_mhz * 75, 8000) + 1;
+		timing->da_hs_prepare = DIV_ROUND_UP(64 + 5 * ui, cycle_time) + 1;
+		timing->da_hs_zero = (200 + 10 * ui) / cycle_time;
+		timing->da_hs_zero = timing->da_hs_zero > timing->da_hs_prepare ?
+				     timing->da_hs_zero - timing->da_hs_prepare :
+				     timing->da_hs_zero;
+		timing->da_hs_trail = DIV_ROUND_UP((4 * ui + 80) * data_rate_mhz, 8000) + 1;
 
-	timing->clk_hs_prepare = 70 * data_rate_mhz / (8 * 1000);
-	timing->clk_hs_post = timing->clk_hs_prepare + 8;
-	timing->clk_hs_trail = timing->clk_hs_prepare;
-	timing->clk_hs_zero = timing->clk_hs_trail * 4;
-	timing->clk_hs_exit = 2 * timing->clk_hs_trail;
+		timing->ta_go = 4 * timing->lpx;
+		timing->ta_sure = 3 * timing->lpx / 2;
+		timing->ta_get = 5 * timing->lpx;
+		timing->da_hs_exit = 2 * timing->lpx;
+
+		timing->clk_hs_prepare = DIV_ROUND_UP(80 * data_rate_mhz, 8000);
+		timing->clk_hs_post = (96 + 52 * ui) / cycle_time;
+		timing->clk_hs_trail = DIV_ROUND_UP(100 * data_rate_mhz, 8000) + 1;
+		timing->clk_hs_zero = 400 / cycle_time;
+		timing->clk_hs_exit = 2 * timing->lpx;
+		cont_det = 3;
+	} else {
+		timing->lpx = (60 * data_rate_mhz / (8 * 1000)) + 1;
+		timing->da_hs_prepare = (80 * data_rate_mhz + 4 * 1000) / 8000;
+		timing->da_hs_zero = (170 * data_rate_mhz + 10 * 1000) / 8000 + 1 -
+				     timing->da_hs_prepare;
+		timing->da_hs_trail = timing->da_hs_prepare + 1;
+
+		timing->ta_go = 4 * timing->lpx - 2;
+		timing->ta_sure = timing->lpx + 2;
+		timing->ta_get = 4 * timing->lpx;
+		timing->da_hs_exit = 2 * timing->lpx + 1;
+
+		timing->clk_hs_prepare = 70 * data_rate_mhz / (8 * 1000);
+		timing->clk_hs_post = timing->clk_hs_prepare + 8;
+		timing->clk_hs_trail = timing->clk_hs_prepare;
+		timing->clk_hs_zero = timing->clk_hs_trail * 4;
+		timing->clk_hs_exit = 2 * timing->clk_hs_trail;
+	}
 
 	timcon0 = FIELD_PREP(LPX, timing->lpx) |
 		  FIELD_PREP(HS_PREP, timing->da_hs_prepare) |
@@ -280,7 +307,8 @@ static void mtk_dsi_phy_timconfig(struct mtk_dsi *dsi)
 		  FIELD_PREP(TA_GET, timing->ta_get) |
 		  FIELD_PREP(DA_HS_EXIT, timing->da_hs_exit);
 
-	timcon2 = FIELD_PREP(DA_HS_SYNC, 1) |
+	timcon2 = FIELD_PREP(CONT_DET, cont_det) |
+		  FIELD_PREP(DA_HS_SYNC, 1) |
 		  FIELD_PREP(CLK_ZERO, timing->clk_hs_zero) |
 		  FIELD_PREP(CLK_TRAIL, timing->clk_hs_trail);
 
