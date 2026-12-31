@@ -18,6 +18,7 @@ struct device;
 struct device_node;
 struct drm_crtc;
 struct drm_device;
+struct drm_dsc_config;
 struct mtk_plane_state;
 struct drm_crtc_state;
 
@@ -90,6 +91,8 @@ struct mtk_ddp_comp_funcs {
 	void (*remove)(struct device *dev, struct mtk_mutex *mutex);
 	unsigned int (*encoder_index)(struct device *dev);
 	enum drm_mode_status (*mode_valid)(struct device *dev, const struct drm_display_mode *mode);
+	void (*set_dsc_config)(struct device *dev, const struct drm_dsc_config *dsc);
+	const struct drm_dsc_config *(*get_dsc_config)(struct device *dev);
 };
 
 struct mtk_ddp_comp {
@@ -147,6 +150,22 @@ static inline void mtk_ddp_comp_config(struct mtk_ddp_comp *comp,
 {
 	if (comp->funcs && comp->funcs->config)
 		comp->funcs->config(comp->dev, w, h, vrefresh, bpc, cmdq_pkt);
+}
+
+static inline void mtk_ddp_comp_set_dsc_config(struct mtk_ddp_comp *comp,
+					       const struct drm_dsc_config *dsc)
+{
+	if (comp->funcs && comp->funcs->set_dsc_config)
+		comp->funcs->set_dsc_config(comp->dev, dsc);
+}
+
+static inline const struct drm_dsc_config *
+mtk_ddp_comp_get_dsc_config(struct mtk_ddp_comp *comp)
+{
+	if (comp->funcs && comp->funcs->get_dsc_config)
+		return comp->funcs->get_dsc_config(comp->dev);
+
+	return NULL;
 }
 
 static inline void mtk_ddp_comp_start(struct mtk_ddp_comp *comp)
