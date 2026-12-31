@@ -12,7 +12,6 @@
 #include <dt-bindings/memory/mt6877-larb-port.h>
 #include <dt-bindings/phy/phy.h>
 #include <dt-bindings/power/mt6877-power.h>
-#include <dt-bindings/reset/mt8192-resets.h>
 
 / {
 	compatible = "mediatek,mt6877";
@@ -932,7 +931,7 @@
 				 <&mmsys CLK_MM_DSI0_DSI_CK_DOMAIN>,
 				 <&mipi_tx0>;
 			clock-names = "engine", "digital", "hs";
-			resets = <&mmsys MT8192_MMSYS_SW0_RST_B_DISP_DSI0>;
+			resets = <&mmsys 19>;
 			mediatek,gce-client-reg = <&gce SUBSYS_1400XXXX 0x13000 0x1000>;
 			phys = <&mipi_tx0>;
 			phy-names = "dphy";
