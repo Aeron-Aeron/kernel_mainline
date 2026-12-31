@@ -107,7 +107,7 @@
 			alloc-ranges = <0x00 0x40000000 0x00 0x80000000>;
 		};
 
-		consys-reserve-memory {
+		consys_mem: consys-reserve-memory {
 			compatible = "mediatek,consys-reserve-memory";
 			no-map;
 			size = <0x00 0x780000>;
@@ -140,7 +140,7 @@
 			alignment = <0x00 0x10000>;
 		};
 
-		wifi-reserve-memory {
+		wifi_mem: wifi-reserve-memory {
 			compatible = "shared-dma-pool";
 			no-map;
 			size = <0x00 0xf20000>;
@@ -369,6 +369,31 @@
 			input-enable;
 		};
 	};
+};
+
+&btif {
+	status = "okay";
+};
+
+&bluetooth {
+	status = "okay";
+};
+
+&consys {
+	memory-region = <&consys_mem>;
+	pmic = <&pmic>;
+	vcn13-supply = <&mt6359_vcn13_ldo_reg>;
+	vcn18-supply = <&mt6359_vcn18_ldo_reg>;
+	vcn33_1_bt-supply = <&mt6359_vcn33_1_ldo_reg>;
+	vcn33_1_wifi-supply = <&mt6359_vcn33_1_ldo_reg>;
+	vcn33_2_wifi-supply = <&mt6359_vcn33_2_ldo_reg>;
+	status = "okay";
+};
+
+&wifi {
+	memory-region = <&wifi_mem>;
+	emi-size = <0xf20000>;
+	status = "okay";
 };
 
 &i2c5 {
