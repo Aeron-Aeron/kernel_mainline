@@ -299,6 +299,15 @@ void __init arm64_memblock_init(void)
 	}
 
 	early_init_fdt_scan_reserved_mem();
+
+	/*
+	 * The MT6877 bootloader keeps scanning out of its framebuffer, which
+	 * sits inside a RAM bank, and refuses to boot when the input FDT
+	 * already describes that reservation.
+	 */
+	if (of_flat_dt_is_compatible(of_get_flat_dt_root(), "mediatek,mt6877") &&
+	    memblock_is_region_memory(0x7ba10000, 0x1df0000))
+		memblock_mark_nomap(0x7ba10000, 0x1df0000);
 }
 
 void __init bootmem_init(void)
