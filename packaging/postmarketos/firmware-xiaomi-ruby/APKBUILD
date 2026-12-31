@@ -1,0 +1,25 @@
+maintainer="Aeron-Aeron <aeronrules2@gmail.com>"
+pkgname=firmware-xiaomi-ruby
+pkgver=1
+pkgrel=0
+pkgdesc="Touchscreen firmware for Xiaomi Ruby"
+url="https://github.com/Aeron-Aeron/kernel_mainline"
+arch="aarch64"
+license="proprietary"
+options="!check !strip !archcheck !tracedeps pmb:cross-native"
+source="
+	focaltech_ts_fw.bin
+	30-initramfs-$pkgname.files
+"
+
+package() {
+	install -Dm644 "$srcdir/focaltech_ts_fw.bin" \
+		"$pkgdir/usr/lib/firmware/focaltech_ts_fw.bin"
+	install -Dm644 "$srcdir/30-initramfs-$pkgname.files" \
+		-t "$pkgdir/usr/share/mkinitfs/files"
+}
+
+sha512sums="
+7108b4b450c9656c402f42ab0d72d55efc50e1e8de948cd9ac2090b28e08fd265697da6a36f339185b4278384a5027d6107ee4828bf9e1938ab883aec622f8ce  focaltech_ts_fw.bin
+9df6c41867ed879eb2bebaf9000bb992247a28916d1e122784bda85fa89c7edd4fdac6e2d87a2439b41344f8890c142cc8038e3cc047ca29ce2e2c8e8beccb51  30-initramfs-firmware-xiaomi-ruby.files
+"

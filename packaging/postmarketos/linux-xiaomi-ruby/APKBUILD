@@ -1,0 +1,54 @@
+maintainer="Aeron-Aeron <aeronrules2@gmail.com>"
+pkgname=linux-xiaomi-ruby
+pkgver=7.4
+pkgrel=0
+pkgdesc="Mainline Kernel for Xiaomi Ruby"
+arch="aarch64"
+_carch="arm64"
+_flavor="xiaomi-ruby"
+url="https://github.com/Aeron-Aeron/kernel_mainline"
+license="GPL-2.0-only"
+options="!strip !check !tracedeps pmb:cross-native"
+makedepends="
+	bash
+	bc
+	bison
+	clang
+	devicepkg-dev
+	flex
+	linux-headers
+	lld
+	llvm
+	lz4
+	openssl-dev
+	perl
+	python3
+"
+
+source=""
+builddir="$srcdir/$pkgname"
+
+prepare() {
+	make ARCH="$_carch" LLVM=1 ruby_defconfig
+}
+
+build() {
+	unset LDFLAGS
+	make ARCH="$_carch" LLVM=1 \
+		KBUILD_BUILD_VERSION="$((pkgrel + 1 ))-postmarketOS" \
+		Image.gz modules dtbs
+}
+
+package() {
+	KERNEL_IMAGE_NAME="Image.gz" downstreamkernel_package \
+		"$builddir" "$pkgdir" "$_carch" "$_flavor"
+
+	make ARCH="$_carch" LLVM=1 modules_install \
+		INSTALL_MOD_PATH="$pkgdir"/usr \
+		INSTALL_MOD_STRIP=1
+	rm -f "$pkgdir"/usr/lib/modules/*/build
+
+	install -Dm644 \
+		"$builddir/arch/arm64/boot/dts/mediatek/mt6877-ruby.dtb" \
+		"$pkgdir/boot/dtbs/mediatek/mt6877-ruby.dtb"
+}

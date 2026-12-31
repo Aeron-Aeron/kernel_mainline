@@ -1,0 +1,43 @@
+# Reference: <https://postmarketos.org/devicepkg>
+maintainer="Aeron-Aeron <aeronrules2@gmail.com>"
+pkgname=device-xiaomi-ruby
+pkgdesc="Xiaomi Redmi Note 12 Pro 5G"
+pkgver=2
+pkgrel=11
+url="https://postmarketos.org"
+license="MIT"
+arch="aarch64"
+options="!check !archcheck"
+depends="
+	firmware-xiaomi-ruby
+	linux-xiaomi-ruby
+	mkbootimg
+	postmarketos-base
+"
+makedepends="android-tools devicepkg-dev dtc"
+source="
+	deviceinfo
+	modules-initfs
+	stock_ruby.dtb
+"
+
+build() {
+	devicepkg_build $startdir $pkgname
+
+	mkdir "$builddir"
+	echo '/dts-v1/;/{};' | dtc -I dts -O dtb -o "$builddir/empty.dtb"
+	mkdtboimg create "$builddir/empty.dtbo" "$builddir/empty.dtb"
+}
+
+package() {
+	devicepkg_package $startdir $pkgname
+
+	install -Dm644 "$builddir/empty.dtbo" "$pkgdir/boot/empty.dtbo"
+	install -Dm644 "$srcdir/stock_ruby.dtb" "$pkgdir/boot/stock_ruby.dtb"
+}
+
+sha512sums="
+ccc04dd2358d5917d498221a2f508df3ee73b981c7190ba1bb9b6371e54838462f59224f2c4e5ca448f677ae68dcfbe8c4e1af7995d6aa84de2326da80a51716  deviceinfo
+e70bae17df23dcaaaea0e2d3616556f04baa23f8ee1357785c0f539bf97282d8ddff53953e155b72689bb73beb38c2da3d08de2a61e866684edfa10a6593885d  modules-initfs
+7a35cfe05e27de1709b02bc49af18a87c3ac199aad1d7c4e907652c81e5415e04bfaff9e703c76f20ca4e11e9be655f817ef03ad332a398263e187a52bae92a1  stock_ruby.dtb
+"
