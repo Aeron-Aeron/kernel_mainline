@@ -1158,4 +1158,12 @@ config COMMON_CLK_MT6877
 	  This driver supports MediaTek MT6877 basic clocks,
 	  including topckgen, infracfg_ao and apmixedsys.
 
+config COMMON_CLK_MT6877_MCUSYS
+	tristate "Clock driver for MediaTek MT6877 mcusys"
+	depends on COMMON_CLK_MT6877
+	default COMMON_CLK_MT6877
+	help
+	  This driver supports MediaTek MT6877 mcusys clocks used for
+	  CPU frequency scaling.
+
 endmenu
