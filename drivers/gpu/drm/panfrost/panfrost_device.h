@@ -137,6 +137,10 @@ struct panfrost_device {
 	struct clk *clock;
 	struct clk *bus_clock;
 	struct clk *bus_ace_clock;
+	/* Slow clock to switch to while shader cores change power state */
+	struct clk *mux_clock;
+	struct clk *run_clock;
+	struct clk *park_clock;
 	struct regulator_bulk_data *regulators;
 	struct reset_control *rstc;
 	/* pm_domains for devices with more than one. */

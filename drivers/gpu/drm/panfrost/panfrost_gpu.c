@@ -3,6 +3,7 @@
 /* Copyright 2019 Linaro, Ltd., Rob Herring <robh@kernel.org> */
 /* Copyright 2019 Collabora ltd. */
 #include <linux/bitfield.h>
+#include <linux/clk.h>
 #include <linux/bitmap.h>
 #include <linux/delay.h>
 #include <linux/dma-mapping.h>
@@ -451,6 +452,19 @@ static u64 panfrost_get_core_mask(struct panfrost_device *pfdev)
 	return core_mask;
 }
 
+static void panfrost_gpu_park_clock(struct panfrost_device *pfdev, bool park)
+{
+	int ret;
+
+	if (!pfdev->run_clock)
+		return;
+
+	ret = clk_set_parent(pfdev->mux_clock,
+			     park ? pfdev->park_clock : pfdev->run_clock);
+	if (ret)
+		dev_err(pfdev->base.dev, "failed to switch the core clock: %d", ret);
+}
+
 void panfrost_gpu_power_on(struct panfrost_device *pfdev)
 {
 	int ret;
@@ -467,6 +481,7 @@ void panfrost_gpu_power_on(struct panfrost_device *pfdev)
 	if (ret)
 		dev_err(pfdev->base.dev, "error powering up gpu L2");
 
+	panfrost_gpu_park_clock(pfdev, true);
 	gpu_write(pfdev, SHADER_PWRON_LO,
 		  pfdev->features.shader_present & core_mask);
 	ret = readl_relaxed_poll_timeout(pfdev->iomem + SHADER_READY_LO,
@@ -474,6 +489,7 @@ void panfrost_gpu_power_on(struct panfrost_device *pfdev)
 		10, 20000);
 	if (ret)
 		dev_err(pfdev->base.dev, "error powering up gpu shader");
+	panfrost_gpu_park_clock(pfdev, false);
 
 	gpu_write(pfdev, TILER_PWRON_LO, pfdev->features.tiler_present);
 	ret = readl_relaxed_poll_timeout(pfdev->iomem + TILER_READY_LO,
@@ -487,11 +503,13 @@ void panfrost_gpu_power_off(struct panfrost_device *pfdev)
 	int ret;
 	u32 val;
 
+	panfrost_gpu_park_clock(pfdev, true);
 	gpu_write(pfdev, SHADER_PWROFF_LO, pfdev->features.shader_present);
 	ret = readl_relaxed_poll_timeout(pfdev->iomem + SHADER_PWRTRANS_LO,
 					 val, !val, 1, 2000);
 	if (ret)
 		dev_err(pfdev->base.dev, "shader power transition timeout");
+	panfrost_gpu_park_clock(pfdev, false);
 
 	gpu_write(pfdev, TILER_PWROFF_LO, pfdev->features.tiler_present);
 	ret = readl_relaxed_poll_timeout(pfdev->iomem + TILER_PWRTRANS_LO,

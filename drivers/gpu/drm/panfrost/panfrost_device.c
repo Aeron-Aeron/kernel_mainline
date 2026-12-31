@@ -114,6 +114,23 @@ static int panfrost_clk_init(struct panfrost_device *pfdev)
 		goto unprepare_bus_clock;
 	}
 
+	pfdev->mux_clock = devm_clk_get_optional(pfdev->base.dev, "mux");
+	if (IS_ERR(pfdev->mux_clock)) {
+		err = PTR_ERR(pfdev->mux_clock);
+		dev_err(pfdev->base.dev, "get mux_clock failed %d\n", err);
+		goto unprepare_bus_clock;
+	}
+
+	pfdev->park_clock = devm_clk_get_optional(pfdev->base.dev, "park");
+	if (IS_ERR(pfdev->park_clock)) {
+		err = PTR_ERR(pfdev->park_clock);
+		dev_err(pfdev->base.dev, "get park_clock failed %d\n", err);
+		goto unprepare_bus_clock;
+	}
+
+	if (pfdev->mux_clock && pfdev->park_clock)
+		pfdev->run_clock = clk_get_parent(pfdev->mux_clock);
+
 	err = clk_prepare(pfdev->bus_ace_clock);
 	if (err)
 		goto unprepare_bus_clock;
