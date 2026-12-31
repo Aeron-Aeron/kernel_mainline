@@ -429,6 +429,16 @@ config TOUCHSCREEN_GOODIX_BERLIN_SPI
 	  To compile this driver as a module, choose M here: the
 	  module will be called goodix_berlin_spi.
 
+config TOUCHSCREEN_FOCALTECH_FT3680
+	tristate "Focaltech FT3680 SPI touchscreen"
+	depends on SPI
+	depends on GPIOLIB
+	help
+	  Say Y here to enable support for Focaltech FT3680 SPI
+	  touchscreen controllers found on Xiaomi Ruby devices.
+
+	  If unsure, say N.
+
 config TOUCHSCREEN_HIDEEP
 	tristate "HiDeep Touch IC"
 	depends on I2C

@@ -1,0 +1,609 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/*
+ * FocalTech FT3680 SPI touchscreen driver
+ *
+ * The SPI framing and touch report layout are based on FocalTech's FT3680
+ * Android driver. Firmware update and vendor-specific gesture/debug features
+ * are intentionally not included here.
+ */
+
+#include <linux/delay.h>
+#include <linux/firmware.h>
+#include <linux/gpio/consumer.h>
+#include <linux/input.h>
+#include <linux/input/mt.h>
+#include <linux/input/touchscreen.h>
+#include <linux/interrupt.h>
+#include <linux/module.h>
+#include <linux/regulator/consumer.h>
+#include <linux/slab.h>
+#include <linux/spi/spi.h>
+#include <linux/unaligned.h>
+
+#define FT3680_MAX_TOUCHES		10
+#define FT3680_POINT_LEN		6
+#define FT3680_TOUCH_DATA_LEN		(FT3680_MAX_TOUCHES * FT3680_POINT_LEN + 2)
+
+#define FT3680_SPI_RETRIES		3
+#define FT3680_SPI_DUMMY_LEN		3
+#define FT3680_SPI_HEADER_LEN		4
+#define FT3680_SPI_CRC_LEN		2
+#define FT3680_SPI_READ			(BIT(7) | BIT(5))
+#define FT3680_SPI_STATUS_ERROR		0xa0
+
+#define FT3680_REG_TOUCH_DATA		0x01
+#define FT3680_REG_CHIP_ID_H		0xa3
+#define FT3680_REG_CHIP_ID_L		0x9f
+#define FT3680_CHIP_ID_H		0x56
+#define FT3680_CHIP_ID_L		0x62
+
+#define FT3680_CMD_START		0x55
+#define FT3680_CMD_READ_BOOT_ID		0x90
+#define FT3680_CMD_SET_PRAM_ADDR	0xad
+#define FT3680_CMD_WRITE_PRAM		0xae
+#define FT3680_CMD_CALC_ECC		0xcc
+#define FT3680_CMD_READ_ECC		0xcd
+#define FT3680_CMD_START_APP		0x08
+
+#define FT3680_FW_NAME			"focaltech_ts_fw.bin"
+#define FT3680_FW_INFO_OFFSET		0x100
+#define FT3680_FW_PACKET_SIZE		4000
+
+#define FT3680_EVENT_DOWN		0
+#define FT3680_EVENT_UP			1
+#define FT3680_EVENT_CONTACT		2
+
+struct ft3680 {
+	struct spi_device *spi;
+	struct input_dev *input;
+	struct touchscreen_properties prop;
+	struct regulator *avdd;
+	struct regulator *iovdd;
+	struct gpio_desc *reset_gpio;
+	struct gpio_desc *dvdd_gpio;
+	struct mutex lock; /* Serialize SPI transfers. */
+	u16 active_slots;
+};
+
+static int ft3680_check_panel_id(struct device *dev)
+{
+	struct gpio_descs *gpios;
+	int id0, id1;
+
+	gpios = gpiod_get_array_optional(dev, "panel-id", GPIOD_IN);
+	if (IS_ERR(gpios))
+		return dev_err_probe(dev, PTR_ERR(gpios) == -EBUSY ?
+				     -EPROBE_DEFER : PTR_ERR(gpios),
+				     "failed to get panel ID GPIOs\n");
+	if (!gpios)
+		return 0;
+	if (gpios->ndescs != 2) {
+		gpiod_put_array(gpios);
+		return dev_err_probe(dev, -EINVAL,
+				     "expected two panel ID GPIOs\n");
+	}
+
+	id0 = gpiod_get_value_cansleep(gpios->desc[0]);
+	id1 = gpiod_get_value_cansleep(gpios->desc[1]);
+	/* The display panel reads the same pins */
+	gpiod_put_array(gpios);
+	if (id0 < 0)
+		return id0;
+	if (id1 < 0)
+		return id1;
+
+	/* Other panels carry a Goodix controller on the same bus */
+	return id0 == 1 && id1 == 0 ? 0 : -ENODEV;
+}
+
+static u16 ft3680_crc_kermit(const u8 *data, size_t len)
+{
+	u16 crc = 0xffff;
+	unsigned int i;
+
+	while (len--) {
+		crc ^= *data++;
+		for (i = 0; i < 8; i++)
+			crc = (crc >> 1) ^ ((crc & 1) ? 0x8408 : 0);
+	}
+
+	return crc;
+}
+
+static int ft3680_read(struct ft3680 *ts, u8 reg, void *data, size_t len)
+{
+	size_t data_offset = FT3680_SPI_HEADER_LEN + FT3680_SPI_DUMMY_LEN;
+	size_t transfer_len = data_offset + len + FT3680_SPI_CRC_LEN;
+	u8 tx[FT3680_SPI_HEADER_LEN + FT3680_SPI_DUMMY_LEN +
+	      FT3680_TOUCH_DATA_LEN + FT3680_SPI_CRC_LEN] = { };
+	u8 rx[sizeof(tx)] = { };
+	u16 expected_crc, received_crc;
+	int error = -EIO;
+	int retry;
+
+	if (len > FT3680_TOUCH_DATA_LEN)
+		return -EINVAL;
+
+	tx[0] = reg;
+	tx[1] = FT3680_SPI_READ;
+	tx[2] = len >> 8;
+	tx[3] = len;
+
+	for (retry = 0; retry < FT3680_SPI_RETRIES; retry++) {
+		struct spi_transfer xfer = {
+			.tx_buf = tx,
+			.rx_buf = rx,
+			.len = transfer_len,
+		};
+
+		memset(rx, 0, transfer_len);
+		error = spi_sync_transfer(ts->spi, &xfer, 1);
+		if (error)
+			goto retry;
+
+		if (rx[3] & FT3680_SPI_STATUS_ERROR) {
+			error = -EIO;
+			goto retry;
+		}
+
+		expected_crc = ft3680_crc_kermit(rx + data_offset, len);
+		received_crc = get_unaligned_le16(rx + data_offset + len);
+		if (expected_crc != received_crc) {
+			error = -EBADMSG;
+			goto retry;
+		}
+
+		memcpy(data, rx + data_offset, len);
+		return 0;
+
+retry:
+		usleep_range(150, 200);
+	}
+	if (len <= 2)
+		dev_err(&ts->spi->dev,
+			"read reg %02x failed: %d, response: %*ph\n",
+			reg, error, (int)transfer_len, rx);
+
+	return error;
+}
+
+static int ft3680_write(struct ft3680 *ts, const u8 *data, size_t len)
+{
+	size_t payload_len;
+	size_t transfer_len;
+	u8 *tx;
+	u8 *rx;
+	int error = -EIO;
+	int retry;
+
+	if (!data || !len)
+		return -EINVAL;
+
+	payload_len = len - 1;
+	transfer_len = FT3680_SPI_HEADER_LEN;
+	if (payload_len)
+		transfer_len += FT3680_SPI_DUMMY_LEN + payload_len;
+
+	tx = kzalloc(transfer_len, GFP_KERNEL);
+	if (!tx)
+		return -ENOMEM;
+	rx = kzalloc(transfer_len, GFP_KERNEL);
+	if (!rx) {
+		kfree(tx);
+		return -ENOMEM;
+	}
+
+	tx[0] = data[0];
+	tx[2] = payload_len >> 8;
+	tx[3] = payload_len;
+	if (payload_len)
+		memcpy(tx + FT3680_SPI_HEADER_LEN + FT3680_SPI_DUMMY_LEN,
+		       data + 1, payload_len);
+
+	for (retry = 0; retry < FT3680_SPI_RETRIES; retry++) {
+		struct spi_transfer xfer = {
+			.tx_buf = tx,
+			.rx_buf = rx,
+			.len = transfer_len,
+		};
+
+		memset(rx, 0, transfer_len);
+		error = spi_sync_transfer(ts->spi, &xfer, 1);
+		if (!error && !(rx[3] & FT3680_SPI_STATUS_ERROR))
+			break;
+		error = -EIO;
+		udelay(150);
+	}
+
+	kfree(rx);
+	kfree(tx);
+	return error;
+}
+
+static u16 ft3680_firmware_ecc(const u8 *data, size_t len)
+{
+	u16 ecc = 0;
+	unsigned int bit;
+	size_t i;
+
+	for (i = 0; i < len; i += 2) {
+		ecc ^= (data[i] << 8) | data[i + 1];
+		for (bit = 0; bit < 16; bit++)
+			ecc = (ecc >> 1) ^ ((ecc & 1) ? 0x8408 : 0);
+	}
+
+	return ecc;
+}
+
+static int ft3680_download_firmware(struct ft3680 *ts,
+				    const struct firmware *firmware)
+{
+	u8 command[7];
+	u8 boot_id[2];
+	u8 device_ecc_buf[2];
+	u8 *packet;
+	size_t code_len;
+	size_t offset;
+	u16 code_words;
+	u16 code_words_inv;
+	u16 device_ecc;
+	u16 host_ecc;
+	int error;
+
+	if (firmware->size < FT3680_FW_INFO_OFFSET + 4)
+		return -EINVAL;
+
+	code_words = get_unaligned_be16(firmware->data + FT3680_FW_INFO_OFFSET);
+	code_words_inv = get_unaligned_be16(firmware->data +
+					      FT3680_FW_INFO_OFFSET + 2);
+	if ((u16)(code_words + code_words_inv) != 0xffff)
+		return dev_err_probe(&ts->spi->dev, -EINVAL,
+				     "invalid firmware length header\n");
+
+	code_len = code_words * 4;
+	if (!code_len || code_len > firmware->size || code_len & 1)
+		return dev_err_probe(&ts->spi->dev, -EINVAL,
+				     "invalid firmware code length %zu\n", code_len);
+
+	/* Enter the ROM boot environment exactly as Xiaomi's driver does. */
+	gpiod_set_value_cansleep(ts->reset_gpio, 1);
+	usleep_range(1000, 1100);
+	gpiod_set_value_cansleep(ts->reset_gpio, 0);
+	usleep_range(8000, 8100);
+
+	command[0] = FT3680_CMD_START;
+	error = ft3680_write(ts, command, 1);
+	if (error)
+		return error;
+	usleep_range(8000, 8100);
+
+	error = ft3680_read(ts, FT3680_CMD_READ_BOOT_ID,
+			     boot_id, sizeof(boot_id));
+	if (error)
+		return error;
+	if (boot_id[0] != FT3680_CHIP_ID_H ||
+	    boot_id[1] != FT3680_CHIP_ID_L)
+		return dev_err_probe(&ts->spi->dev, -ENODEV,
+				     "unexpected boot ID %02x:%02x\n",
+				     boot_id[0], boot_id[1]);
+
+	packet = kmalloc(FT3680_FW_PACKET_SIZE + 1, GFP_KERNEL);
+	if (!packet)
+		return -ENOMEM;
+
+	for (offset = 0; offset < code_len; offset += FT3680_FW_PACKET_SIZE) {
+		size_t packet_len = min_t(size_t, FT3680_FW_PACKET_SIZE,
+					  code_len - offset);
+
+		command[0] = FT3680_CMD_SET_PRAM_ADDR;
+		put_unaligned_be24(offset, command + 1);
+		error = ft3680_write(ts, command, 4);
+		if (error)
+			goto out_free_packet;
+
+		packet[0] = FT3680_CMD_WRITE_PRAM;
+		memcpy(packet + 1, firmware->data + offset, packet_len);
+		error = ft3680_write(ts, packet, packet_len + 1);
+		if (error)
+			goto out_free_packet;
+	}
+
+	command[0] = FT3680_CMD_CALC_ECC;
+	memset(command + 1, 0, 3);
+	put_unaligned_be24(code_len, command + 4);
+	error = ft3680_write(ts, command, sizeof(command));
+	if (error)
+		goto out_free_packet;
+	usleep_range(7000, 7100);
+
+	error = ft3680_read(ts, FT3680_CMD_READ_ECC,
+			     device_ecc_buf, sizeof(device_ecc_buf));
+	if (error)
+		goto out_free_packet;
+	device_ecc = get_unaligned_be16(device_ecc_buf);
+	host_ecc = ft3680_firmware_ecc(firmware->data, code_len);
+	if (device_ecc != host_ecc) {
+		dev_err(&ts->spi->dev,
+			"firmware ECC mismatch: device %04x host %04x\n",
+			device_ecc, host_ecc);
+		error = -EBADMSG;
+		goto out_free_packet;
+	}
+
+	command[0] = FT3680_CMD_START_APP;
+	error = ft3680_write(ts, command, 1);
+	if (!error) {
+		msleep(200);
+		dev_info(&ts->spi->dev,
+			 "loaded %zu-byte PRAM firmware, ECC %04x\n",
+			 code_len, host_ecc);
+	}
+
+out_free_packet:
+	kfree(packet);
+	return error;
+}
+
+static void ft3680_power_off(void *data)
+{
+	struct ft3680 *ts = data;
+
+	gpiod_set_value_cansleep(ts->reset_gpio, 1);
+	regulator_disable(ts->avdd);
+	regulator_disable(ts->iovdd);
+	gpiod_set_value_cansleep(ts->dvdd_gpio, 0);
+}
+
+static int ft3680_power_on(struct ft3680 *ts)
+{
+	int error;
+
+	/* Keep reset asserted while bringing the three Ruby touch rails up. */
+	gpiod_set_value_cansleep(ts->reset_gpio, 1);
+	gpiod_set_value_cansleep(ts->dvdd_gpio, 1);
+
+	error = regulator_enable(ts->iovdd);
+	if (error)
+		goto err_dvdd;
+
+	usleep_range(1000, 1100);
+
+	error = regulator_enable(ts->avdd);
+	if (error)
+		goto err_iovdd;
+
+	/* The vendor driver holds reset for 1 ms and waits 200 ms at boot. */
+	usleep_range(1000, 1100);
+	gpiod_set_value_cansleep(ts->reset_gpio, 0);
+	msleep(200);
+
+	return 0;
+
+err_iovdd:
+	regulator_disable(ts->iovdd);
+err_dvdd:
+	gpiod_set_value_cansleep(ts->dvdd_gpio, 0);
+	return error;
+}
+
+static irqreturn_t ft3680_irq_thread(int irq, void *data)
+{
+	struct ft3680 *ts = data;
+	u8 buf[FT3680_TOUCH_DATA_LEN];
+	u16 active = 0;
+	u8 event_type, point_count;
+	unsigned int i;
+	int error;
+
+	mutex_lock(&ts->lock);
+	error = ft3680_read(ts, FT3680_REG_TOUCH_DATA, buf, sizeof(buf));
+	mutex_unlock(&ts->lock);
+	if (error) {
+		dev_err_ratelimited(&ts->spi->dev,
+				    "failed to read touch report: %d\n", error);
+		return IRQ_HANDLED;
+	}
+
+	event_type = buf[1] >> 4;
+	point_count = buf[1] & 0x0f;
+	if (event_type != 0 && event_type != 2)
+		return IRQ_HANDLED;
+	if (point_count > FT3680_MAX_TOUCHES)
+		return IRQ_HANDLED;
+
+	for (i = 0; i < FT3680_MAX_TOUCHES; i++) {
+		unsigned int offset = 2 + i * FT3680_POINT_LEN;
+		u8 id = buf[offset + 2] >> 4;
+		u8 event;
+		u16 x, y;
+
+		if (id >= FT3680_MAX_TOUCHES)
+			break;
+
+		event = buf[offset] >> 6;
+		input_mt_slot(ts->input, id);
+
+		if (event == FT3680_EVENT_UP) {
+			input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, false);
+			continue;
+		}
+		if (event != FT3680_EVENT_DOWN && event != FT3680_EVENT_CONTACT)
+			continue;
+
+		/* Ruby enables the FT3680 10x super-resolution report format. */
+		x = ((buf[offset] & 0x0f) << 11) |
+		    (buf[offset + 1] << 3) |
+		    (((buf[offset + 4] & 0xc0) >> 6) << 1) |
+		    ((buf[offset] & 0x20) >> 5);
+		y = ((buf[offset + 2] & 0x0f) << 11) |
+		    (buf[offset + 3] << 3) |
+		    (((buf[offset + 4] & 0x30) >> 4) << 1) |
+		    ((buf[offset + 2] & 0x10) >> 4);
+		x /= 10;
+		y /= 10;
+
+		input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, true);
+		touchscreen_report_pos(ts->input, &ts->prop, x, y, true);
+		input_report_abs(ts->input, ABS_MT_TOUCH_MAJOR,
+				 buf[offset + 5] & 0x7f);
+		active |= BIT(id);
+	}
+
+	/* Release contacts omitted from the current controller frame. */
+	for (i = 0; i < FT3680_MAX_TOUCHES; i++) {
+		if ((ts->active_slots & BIT(i)) && !(active & BIT(i))) {
+			input_mt_slot(ts->input, i);
+			input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, false);
+		}
+	}
+
+	ts->active_slots = active;
+	input_report_key(ts->input, BTN_TOUCH, active != 0);
+	input_mt_sync_frame(ts->input);
+	input_sync(ts->input);
+
+	return IRQ_HANDLED;
+}
+
+static int ft3680_probe(struct spi_device *spi)
+{
+	struct device *dev = &spi->dev;
+	const struct firmware *firmware;
+	struct ft3680 *ts;
+	u8 id_h, id_l;
+	int error;
+
+	ts = devm_kzalloc(dev, sizeof(*ts), GFP_KERNEL);
+	if (!ts)
+		return -ENOMEM;
+
+	ts->spi = spi;
+	mutex_init(&ts->lock);
+	spi_set_drvdata(spi, ts);
+
+	error = ft3680_check_panel_id(dev);
+	if (error)
+		return error;
+
+	spi->mode = SPI_MODE_0;
+	spi->bits_per_word = 8;
+	error = spi_setup(spi);
+	if (error)
+		return error;
+
+	ts->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
+	if (IS_ERR(ts->reset_gpio))
+		return dev_err_probe(dev, PTR_ERR(ts->reset_gpio),
+				     "failed to get reset GPIO\n");
+
+	ts->dvdd_gpio = devm_gpiod_get(dev, "dvdd", GPIOD_OUT_LOW);
+	if (IS_ERR(ts->dvdd_gpio))
+		return dev_err_probe(dev, PTR_ERR(ts->dvdd_gpio),
+				     "failed to get DVDD enable GPIO\n");
+
+	ts->iovdd = devm_regulator_get(dev, "iovdd");
+	if (IS_ERR(ts->iovdd))
+		return dev_err_probe(dev, PTR_ERR(ts->iovdd),
+				     "failed to get IOVDD regulator\n");
+
+	ts->avdd = devm_regulator_get(dev, "avdd");
+	if (IS_ERR(ts->avdd))
+		return dev_err_probe(dev, PTR_ERR(ts->avdd),
+				     "failed to get AVDD regulator\n");
+
+	error = ft3680_power_on(ts);
+	if (error)
+		return dev_err_probe(dev, error, "failed to power controller\n");
+
+	error = devm_add_action_or_reset(dev, ft3680_power_off, ts);
+	if (error)
+		return error;
+
+	error = ft3680_read(ts, FT3680_REG_CHIP_ID_H, &id_h, sizeof(id_h));
+	if (!error)
+		error = ft3680_read(ts, FT3680_REG_CHIP_ID_L, &id_l, sizeof(id_l));
+	if (error || id_h != FT3680_CHIP_ID_H || id_l != FT3680_CHIP_ID_L) {
+		error = request_firmware(&firmware, FT3680_FW_NAME, dev);
+		if (error)
+			return dev_err_probe(dev, error,
+					     "failed to request %s\n",
+					     FT3680_FW_NAME);
+
+		error = ft3680_download_firmware(ts, firmware);
+		release_firmware(firmware);
+		if (error)
+			return dev_err_probe(dev, error,
+					     "failed to start controller firmware\n");
+
+		error = ft3680_read(ts, FT3680_REG_CHIP_ID_H,
+				     &id_h, sizeof(id_h));
+		if (!error)
+			error = ft3680_read(ts, FT3680_REG_CHIP_ID_L,
+					     &id_l, sizeof(id_l));
+		if (error)
+			return dev_err_probe(dev, error,
+					     "failed to read running chip ID\n");
+	}
+	if (id_h != FT3680_CHIP_ID_H || id_l != FT3680_CHIP_ID_L)
+		return dev_err_probe(dev, -ENODEV,
+				     "unexpected chip ID %02x:%02x\n", id_h, id_l);
+
+	ts->input = devm_input_allocate_device(dev);
+	if (!ts->input)
+		return -ENOMEM;
+
+	ts->input->name = "FocalTech FT3680 Touchscreen";
+	ts->input->id.bustype = BUS_SPI;
+	input_set_drvdata(ts->input, ts);
+	input_set_capability(ts->input, EV_KEY, BTN_TOUCH);
+	input_set_abs_params(ts->input, ABS_MT_POSITION_X, 0, 1079, 0, 0);
+	input_set_abs_params(ts->input, ABS_MT_POSITION_Y, 0, 2399, 0, 0);
+	input_set_abs_params(ts->input, ABS_MT_TOUCH_MAJOR, 0, 0x7f, 0, 0);
+	touchscreen_parse_properties(ts->input, true, &ts->prop);
+
+	error = input_mt_init_slots(ts->input, FT3680_MAX_TOUCHES,
+				    INPUT_MT_DIRECT | INPUT_MT_DROP_UNUSED);
+	if (error)
+		return error;
+
+	error = input_register_device(ts->input);
+	if (error)
+		return error;
+
+	error = devm_request_threaded_irq(dev, spi->irq, NULL, ft3680_irq_thread,
+					  IRQF_ONESHOT | IRQF_TRIGGER_FALLING,
+					  dev_name(dev), ts);
+	if (error)
+		return dev_err_probe(dev, error, "failed to request IRQ\n");
+
+	dev_info(dev, "FT3680 touchscreen, chip ID %02x:%02x\n", id_h, id_l);
+	return 0;
+}
+
+static const struct of_device_id ft3680_of_match[] = {
+	{ .compatible = "focaltech,ft3680" },
+	{ .compatible = "focaltech,3680-spi" },
+	{ }
+};
+MODULE_DEVICE_TABLE(of, ft3680_of_match);
+
+static const struct spi_device_id ft3680_spi_ids[] = {
+	{ "ft3680" },
+	{ "3680-spi" },
+	{ }
+};
+MODULE_DEVICE_TABLE(spi, ft3680_spi_ids);
+
+static struct spi_driver ft3680_driver = {
+	.driver = {
+		.name = "focaltech-ft3680",
+		.of_match_table = ft3680_of_match,
+	},
+	.probe = ft3680_probe,
+	.id_table = ft3680_spi_ids,
+};
+module_spi_driver(ft3680_driver);
+
+MODULE_AUTHOR("Open-source MT6877 bring-up contributors");
+MODULE_DESCRIPTION("FocalTech FT3680 SPI touchscreen driver");
+MODULE_LICENSE("GPL");
