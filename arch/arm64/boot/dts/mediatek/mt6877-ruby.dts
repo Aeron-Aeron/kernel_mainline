@@ -115,7 +115,7 @@
 			alloc-ranges = <0x00 0x50000000 0x00 0x40000000>;
 		};
 
-		reserve-memory-scp_share {
+		scp_mem: reserve-memory-scp_share {
 			compatible = "mediatek,reserve-memory-scp_share";
 			no-map;
 			size = <0x00 0x420000>;
@@ -157,9 +157,14 @@
 		};
 	};
 
-	/* needed by Little Kernel */
+	/* Little Kernel loads the firmware of the SCP if it finds this */
 	scp {
 		compatible = "mediatek,scp";
+		core_0 = "enable";
+		scp_sramSize = <0x100000>;
+		memorydump = <0x100000>, <0x3c000>, <0x3c00>, <0x400>,
+			     <0x100000>;
+		status = "okay";
 	};
 
 	memory@40000000 {
@@ -852,6 +857,11 @@
 
 &dsi0_out {
 	remote-endpoint = <&panel_in0>;
+};
+
+&scp {
+	memory-region = <&scp_mem>;
+	status = "okay";
 };
 
 &spi3 {
