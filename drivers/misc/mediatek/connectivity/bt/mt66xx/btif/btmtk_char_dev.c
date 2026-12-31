@@ -626,6 +626,9 @@ void BT_exit(void) {
 
 
 #ifdef MTK_WCN_REMOVE_KERNEL_MODULE
+int main_driver_init(void);
+void main_driver_exit(void);
+
 /* build-in mode */
 int mtk_wcn_stpbt_drv_init(void)
 {
@@ -643,7 +646,7 @@ module_init(bt_module_init);
 
 void mtk_wcn_stpbt_drv_exit(void)
 {
-	return main_driver_exit();
+	main_driver_exit();
 }
 EXPORT_SYMBOL(mtk_wcn_stpbt_drv_exit);
 #endif

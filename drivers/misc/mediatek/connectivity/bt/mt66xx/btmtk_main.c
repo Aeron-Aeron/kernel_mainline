@@ -3692,6 +3692,18 @@ void btmtk_free_hci_device(struct btmtk_dev *bdev, int hci_bus_type)
 	BTMTK_INFO("%s End", __func__);
 }
 
+static int bt_set_bdaddr(struct hci_dev *hdev, const bdaddr_t *bdaddr)
+{
+	struct sk_buff *skb = __hci_cmd_sync(hdev, 0xfc1a, sizeof(*bdaddr),
+					     bdaddr, HCI_INIT_TIMEOUT);
+
+	if (IS_ERR(skb))
+		return PTR_ERR(skb);
+	kfree_skb(skb);
+
+	return 0;
+}
+
 int btmtk_allocate_hci_device(struct btmtk_dev *bdev, int hci_bus_type)
 {
 	struct hci_dev *hdev;
@@ -3725,6 +3737,10 @@ int btmtk_allocate_hci_device(struct btmtk_dev *bdev, int hci_bus_type)
 	hdev->flush    = bt_flush;
 	hdev->send	   = bt_send_frame;
 	hdev->setup    = bt_setup;
+	hdev->set_bdaddr = bt_set_bdaddr;
+
+	/* All chips start with the same address, user space knows the real one */
+	hci_set_quirk(hdev, HCI_QUIRK_INVALID_BDADDR);
 
 	init_waitqueue_head(&bdev->p_wait_event_q);
 

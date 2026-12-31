@@ -8,6 +8,7 @@
 #include "emi_mng.h"
 #include "mt6877.h"
 #include "mt6877_pos.h"
+#include "conn_emimpu.h"
 
 /* For EMI MPU */
 #if IS_ENABLED(CONFIG_MEDIATEK_EMI)
@@ -71,57 +72,11 @@ struct consys_platform_emi_ops g_consys_platform_emi_ops_mt6877 = {
 
 static int consys_emi_mpu_set_region_protection_mt6877(void)
 {
-#if IS_ENABLED(CONFIG_MEDIATEK_EMI) || IS_ENABLED(CONFIG_MTK_EMI_LEGACY)
-	struct emimpu_region_t region;
-	unsigned long long start = g_con_emi_phy_base;
-	unsigned long long end = g_con_emi_phy_base + g_con_emi_size - 1;
-	int ret;
-
 	if (!g_con_emi_phy_base || !g_con_emi_size)
 		return -EINVAL;
 
-	ret = mtk_emimpu_init_region(&region, REGION_CONN);
-	if (ret) {
-		pr_info("EMI MPU is not ready, ret=%d\n", ret);
-		return ret;
-	}
+	conn_emimpu_allow(REGION_CONN, g_con_emi_phy_base, g_con_emi_size, true);
 
-	ret = mtk_emimpu_set_addr(&region, start, end);
-	if (ret)
-		goto out;
-
-	ret = mtk_emimpu_set_apc(&region, DOMAIN_AP,
-		MTK_EMIMPU_NO_PROTECTION);
-	if (ret)
-		goto out;
-
-	ret = mtk_emimpu_set_apc(&region, DOMAIN_CONN,
-		MTK_EMIMPU_NO_PROTECTION);
-	if (ret)
-		goto out;
-
-	/* for scp */
-	ret = mtk_emimpu_set_apc(&region, DOMAIN_SCP,
-		MTK_EMIMPU_NO_PROTECTION);
-	if (ret)
-		goto out;
-
-	ret = mtk_emimpu_set_protection(&region);
-	if (ret == -EPERM) {
-		pr_warn("legacy firmware returned CONNSYS EMI status; continuing\n");
-		ret = 0;
-	} else if (!ret) {
-		pr_info("protected CONNSYS EMI 0x%llx-0x%llx\n", start, end);
-	}
-
-out:
-	mtk_emimpu_free_region(&region);
-	if (ret)
-		pr_err("failed to protect CONNSYS EMI, ret=%d\n", ret);
-	return ret;
-#else
-	pr_info("[%s] not enable\n", __func__);
-#endif
 	return 0;
 }
 

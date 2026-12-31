@@ -10,7 +10,8 @@
 #include "connectivity_build_in_adapter.h"
 
 #include <linux/sched/cputime.h>
-#include <kernel/sched/sched.h>
+#include <linux/sched/debug.h>
+#include <linux/sched/signal.h>
 
 /*device tree mode*/
 #ifdef CONFIG_OF
@@ -70,7 +71,7 @@ struct connsys_state_info g_connsys_state_info;
 
 void connectivity_export_show_stack(struct task_struct *tsk, unsigned long *sp)
 {
-	dump_backtrace(NULL, tsk, KERN_DEFAULT);
+	sched_show_task(tsk);
 }
 EXPORT_SYMBOL(connectivity_export_show_stack);
 
@@ -348,47 +349,17 @@ EXPORT_SYMBOL(connectivity_export_dump_gpio_info);
 
 void connectivity_export_dump_thread_state(const char *name)
 {
-	static const char stat_nam[] = TASK_STATE_TO_CHAR_STR;
 	struct task_struct *p;
-	int cpu;
-	struct rq *rq;
-	struct task_struct *curr;
-	struct thread_info *ti;
 
-	if (name == NULL || strlen(name) > 255) {
-		pr_info("invalid name:%p or thread name too long\n", name);
+	if (!name)
 		return;
-	}
-
-	pr_info("start to show debug info of %s\n", name);
 
 	rcu_read_lock();
 	for_each_process(p) {
-		unsigned long state;
-
-		if (strncmp(p->comm, name, strlen(name)) != 0)
-			continue;
-		state = p->__state;
-		cpu = task_cpu(p);
-		rq = cpu_rq(cpu);
-		curr = rq->curr;
-		ti = task_thread_info(curr);
-		if (state)
-			state = __ffs(state) + 1;
-		pr_info("%d:%-15.15s %c", p->pid, p->comm,
-			state < sizeof(stat_nam) - 1 ? stat_nam[state] : '?');
-		pr_info("cpu=%d on_cpu=%d ", cpu, p->on_cpu);
-		dump_backtrace(NULL, p, KERN_DEFAULT);
-#if IS_ENABLED(CONFIG_ARM64)
-		pr_info("CPU%d curr=%d:%-15.15s preempt_count=0x%llx", cpu,
-#else
-		pr_info("CPU%d curr=%d:%-15.15s preempt_count=0x%x", cpu,
-#endif
-			curr->pid, curr->comm, ti->preempt_count);
-		if (state == TASK_RUNNING && curr != p)
-			dump_backtrace(NULL, curr, KERN_DEFAULT);
-
-		break;
+		if (!strncmp(p->comm, name, strlen(name))) {
+			sched_show_task(p);
+			break;
+		}
 	}
 	rcu_read_unlock();
 }

@@ -2608,7 +2608,6 @@ int mtk_cfg80211_remain_on_channel(struct wiphy *wiphy,
 		if (!IS_BSS_INDEX_VALID(ucBssIndex))
 			return -EINVAL;
 
-		*cookie = prGlueInfo->u8Cookie++;
 
 		prMsgChnlReq = cnmMemAlloc(prGlueInfo->prAdapter,
 			   RAM_TYPE_MSG, sizeof(struct MSG_REMAIN_ON_CHANNEL));
@@ -2785,7 +2784,6 @@ int _mtk_cfg80211_mgmt_tx(struct wiphy *wiphy,
 			break;
 		}
 
-		*cookie = prGlueInfo->u8Cookie++;
 #if CFG_SUPPORT_TX_MGMT_USE_DATAQ
 		u2MgmtTxMaxLen = prAdapter->chip_info->cmd_max_pkt_size
 						- prGlueInfo->prAdapter

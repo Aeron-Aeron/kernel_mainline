@@ -574,6 +574,7 @@ static void __exit connfem_mod_exit(void)
 	platform_driver_unregister(&connfem_plat_drv);
 }
 
+MODULE_IMPORT_NS("IIO_CONSUMER");
 module_init(connfem_mod_init);
 module_exit(connfem_mod_exit);
 

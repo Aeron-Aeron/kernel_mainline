@@ -1239,34 +1239,39 @@ const uint32_t mtk_cipher_suites[] = {
  * interface that gets here has a netdev, so map them back.
  */
 static int mtk_ops_add_key(struct wiphy *wiphy, struct wireless_dev *wdev,
-			   int link_id, u8 key_index, bool pairwise,
+			   int link_id, u8 key_index,
+			   enum nl80211_key_type type,
 			   const u8 *mac_addr, struct key_params *params)
 {
 	if (!wdev->netdev)
 		return -EOPNOTSUPP;
 	return mtk_cfg_add_key(wiphy, wdev->netdev, link_id, key_index,
-			       pairwise, mac_addr, params);
+			       type == NL80211_KEYTYPE_PAIRWISE, mac_addr,
+			       params);
 }
 
 static int mtk_ops_get_key(struct wiphy *wiphy, struct wireless_dev *wdev,
-			   int link_id, u8 key_index, bool pairwise,
+			   int link_id, u8 key_index,
+			   enum nl80211_key_type type,
 			   const u8 *mac_addr, void *cookie,
 			   void (*callback)(void *cookie, struct key_params *))
 {
 	if (!wdev->netdev)
 		return -EOPNOTSUPP;
 	return mtk_cfg_get_key(wiphy, wdev->netdev, link_id, key_index,
-			       pairwise, mac_addr, cookie, callback);
+			       type == NL80211_KEYTYPE_PAIRWISE, mac_addr,
+			       cookie, callback);
 }
 
 static int mtk_ops_del_key(struct wiphy *wiphy, struct wireless_dev *wdev,
-			   int link_id, u8 key_index, bool pairwise,
+			   int link_id, u8 key_index,
+			   enum nl80211_key_type type,
 			   const u8 *mac_addr)
 {
 	if (!wdev->netdev)
 		return -EOPNOTSUPP;
 	return mtk_cfg_del_key(wiphy, wdev->netdev, link_id, key_index,
-			       pairwise, mac_addr);
+			       type == NL80211_KEYTYPE_PAIRWISE, mac_addr);
 }
 
 static int mtk_ops_set_default_mgmt_key(struct wiphy *wiphy,
@@ -1317,10 +1322,16 @@ static int mtk_ops_change_station(struct wiphy *wiphy,
 static int mtk_ops_remain_on_channel(struct wiphy *wiphy,
 				     struct wireless_dev *wdev,
 				     struct ieee80211_channel *chan,
-				     unsigned int duration, u64 *cookie,
+				     unsigned int duration, u64 cookie,
 				     const u8 *rx_addr)
 {
-	return mtk_cfg_remain_on_channel(wiphy, wdev, chan, duration, cookie);
+	return mtk_cfg_remain_on_channel(wiphy, wdev, chan, duration, &cookie);
+}
+
+static int mtk_ops_mgmt_tx(struct wiphy *wiphy, struct wireless_dev *wdev,
+			   struct cfg80211_mgmt_tx_params *params, u64 cookie)
+{
+	return mtk_cfg_mgmt_tx(wiphy, wdev, params, &cookie);
 }
 
 #if (CFG_SUPPORT_DFS_MASTER == 1)
@@ -1420,7 +1431,7 @@ static struct cfg80211_ops mtk_cfg_ops = {
 	/* Action Frame TX/RX */
 	.remain_on_channel = mtk_ops_remain_on_channel,
 	.cancel_remain_on_channel = mtk_cfg_cancel_remain_on_channel,
-	.mgmt_tx = mtk_cfg_mgmt_tx,
+	.mgmt_tx = mtk_ops_mgmt_tx,
 	/* .mgmt_tx_cancel_wait        = mtk_cfg80211_mgmt_tx_cancel_wait, */
 #if KERNEL_VERSION(5, 8, 0) > CFG80211_VERSION_CODE
 	.mgmt_frame_register = mtk_cfg_mgmt_frame_register,
@@ -4277,7 +4288,6 @@ const struct net_device_ops wlan_netdev_ops = {
 	.ndo_stop = wlanStop,
 	.ndo_set_rx_mode = wlanSetMulticastList,
 	.ndo_get_stats = wlanGetStats,
-	.ndo_do_ioctl = wlanDoIOCTL,
 #if KERNEL_VERSION(5, 15, 0) <= LINUX_VERSION_CODE
 	.ndo_siocdevprivate = wlanDoPrivIOCTL,
 #endif

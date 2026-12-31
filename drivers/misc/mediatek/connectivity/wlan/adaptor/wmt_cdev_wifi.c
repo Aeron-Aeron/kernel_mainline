@@ -1110,6 +1110,9 @@ void mtk_wcn_wmt_wifi_exit(void)
 }
 EXPORT_SYMBOL(mtk_wcn_wmt_wifi_exit);
 
+module_init(mtk_wcn_wmt_wifi_init);
+module_exit(mtk_wcn_wmt_wifi_exit);
+
 #else
 
 module_init(WIFI_init);

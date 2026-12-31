@@ -5,7 +5,7 @@
 
 #define pr_fmt(fmt) KBUILD_MODNAME "@(%s:%d) " fmt, __func__, __LINE__
 
-#include <linux/clk.h>
+#include <linux/pm_runtime.h>
 #include <linux/delay.h>
 #include <linux/math64.h>
 #include <linux/of.h>
@@ -139,7 +139,7 @@ const struct conninfra_plat_data mt6877_plat_data = {
 	.connsyslog_config = &g_connsyslog_config,
 };
 
-static struct clk *clk_scp_conn_main;
+static struct device *conn_power_dev;
 static struct consys_plat_thermal_data_mt6877 g_consys_plat_therm_data;
 
 
@@ -164,31 +164,24 @@ int consys_co_clock_type_mt6877(void)
 
 int consys_clk_get_from_dts_mt6877(struct platform_device *pdev)
 {
-	clk_scp_conn_main = devm_clk_get(&pdev->dev, "conn");
-	if (IS_ERR(clk_scp_conn_main)) {
-		pr_err("[CCF] cannot get conn power clock: %ld\n",
-			PTR_ERR(clk_scp_conn_main));
-		return PTR_ERR(clk_scp_conn_main);
-	}
+	conn_power_dev = &pdev->dev;
 
-	return 0;
+	return devm_pm_runtime_enable(&pdev->dev);
 }
 
 int consys_platform_spm_conn_ctrl_mt6877(unsigned int enable)
 {
-	int ret = 0;
+	int ret;
 
-	if (enable) {
-		ret = clk_prepare_enable(clk_scp_conn_main);
-		if (ret) {
-			pr_err("failed to enable conn power clock: %d\n", ret);
-			return ret;
-		}
-	} else {
-		clk_disable_unprepare(clk_scp_conn_main);
-	}
+	if (enable)
+		ret = pm_runtime_resume_and_get(conn_power_dev);
+	else
+		ret = pm_runtime_put_sync(conn_power_dev);
+	if (ret < 0)
+		pr_err("failed to turn the power domain %s: %d\n",
+			enable ? "on" : "off", ret);
 
-	return ret;
+	return ret < 0 ? ret : 0;
 }
 
 int consys_clock_buffer_ctrl_mt6877(unsigned int enable)
