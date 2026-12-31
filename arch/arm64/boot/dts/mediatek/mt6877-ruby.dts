@@ -331,7 +331,7 @@
 		pins-bus {
 			pinmux = <PINMUX_GPIO134__FUNC_SCL7>,
 				 <PINMUX_GPIO135__FUNC_SDA7>;
-			bias-disable;
+			bias-pull-up;
 		};
 	};
 
