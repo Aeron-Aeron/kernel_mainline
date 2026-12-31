@@ -53,6 +53,7 @@ struct pmif_data {
 	u32	soc_chan;
 	u8	spmi_ver;
 	u32	num_spmi_buses;
+	bool	no_swinf_err;
 };
 
 struct pmif_bus {
@@ -320,6 +321,12 @@ static bool pmif_is_fsm_vldclr(struct pmif *arb, struct pmif_bus *pbus)
 	return GET_SWINF(reg_rdata) == SWINF_WFVLDCLR;
 }
 
+/* Bit 18 of the channel status is not an error flag on MT6877 */
+static bool pmif_swinf_err(struct pmif *arb, u32 data)
+{
+	return !arb->data->no_swinf_err && GET_SWINFERR(data);
+}
+
 static int pmif_arb_cmd(struct spmi_controller *ctrl, u8 opc, u8 sid)
 {
 	struct pmif_bus *pbus = spmi_controller_get_drvdata(ctrl);
@@ -403,12 +410,12 @@ static int pmif_spmi_read_cmd(struct spmi_controller *ctrl, u8 opc, u8 sid,
 		ret = readl_poll_timeout_atomic(pbus->base + arb->data->regs[inf_reg->ch_sta],
 						data,
 						GET_SWINF(data) == SWINF_WFVLDCLR ||
-						GET_SWINFERR(data),
+						pmif_swinf_err(arb, data),
 						PMIF_DELAY_US, PMIF_TIMEOUT_US / 2);
 		if (ret < 0)
 			continue;
 
-		if (GET_SWINFERR(data)) {
+		if (pmif_swinf_err(arb, data)) {
 			ret = -EIO;
 			continue;
 		}
@@ -650,6 +657,13 @@ static const struct pmif_data mt6873_pmif_arb = {
 	.soc_chan = 2,
 };
 
+static const struct pmif_data mt6877_pmif_arb = {
+	.regs = mt8195_regs,
+	.spmimst_regs = mt8195_spmi_regs,
+	.soc_chan = 2,
+	.no_swinf_err = true,
+};
+
 static const struct pmif_data mt8195_pmif_arb = {
 	.regs = mt8195_regs,
 	.spmimst_regs = mt8195_spmi_regs,
@@ -860,6 +874,9 @@ static const struct of_device_id mtk_spmi_match_table[] = {
 	{
 		.compatible = "mediatek,mt6873-spmi",
 		.data = &mt6873_pmif_arb,
+	}, {
+		.compatible = "mediatek,mt6877-spmi",
+		.data = &mt6877_pmif_arb,
 	}, {
 		.compatible = "mediatek,mt8195-spmi",
 		.data = &mt8195_pmif_arb,
