@@ -428,4 +428,14 @@ config SND_SOC_MT6877
 	  Select Y if you have such device.
 	  If unsure select "N".
 
+config SND_SOC_MT6877_MT6359
+	tristate "ASoc Audio driver for MT6877 with MT6359 codec"
+	depends on SND_SOC_MT6877
+	select SND_SOC_MT6359
+	help
+	  This adds ASoC driver for Mediatek MT6877 boards
+	  with the MT6359 audio codec.
+	  Select Y if you have such device.
+	  If unsure select "N".
+
 endmenu

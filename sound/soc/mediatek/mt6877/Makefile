@@ -16,3 +16,6 @@ snd-soc-mt6877-afe-objs := \
 	mt6877-reg-autogen.o
 
 obj-$(CONFIG_SND_SOC_MT6877) += snd-soc-mt6877-afe.o
+
+# machine driver
+obj-$(CONFIG_SND_SOC_MT6877_MT6359) += mt6877-mt6359.o
