@@ -167,6 +167,7 @@ struct goodix_berlin_core {
 	struct regulator *avdd;
 	struct regulator *vddio;
 	struct gpio_desc *reset_gpio;
+	struct gpio_desc *dvdd_gpio;
 	struct touchscreen_properties props;
 	struct goodix_berlin_fw_version fw_version;
 	struct input_dev *input_dev;
@@ -250,10 +251,16 @@ static int goodix_berlin_power_on(struct goodix_berlin_core *cd)
 {
 	int error;
 
+	if (cd->dvdd_gpio) {
+		gpiod_set_value_cansleep(cd->dvdd_gpio, 1);
+		/* Ruby's discrete touch I/O enable must settle before VDDIO. */
+		usleep_range(3000, 3100);
+	}
+
 	error = regulator_enable(cd->vddio);
 	if (error) {
 		dev_err(cd->dev, "Failed to enable vddio: %d\n", error);
-		return error;
+		goto err_dvdd_disable;
 	}
 
 	/* Vendor waits 3ms for VDDIO to settle */
@@ -287,6 +294,9 @@ err_dev_reset:
 	regulator_disable(cd->avdd);
 err_vddio_disable:
 	regulator_disable(cd->vddio);
+err_dvdd_disable:
+	if (cd->dvdd_gpio)
+		gpiod_set_value_cansleep(cd->dvdd_gpio, 0);
 	return error;
 }
 
@@ -295,6 +305,8 @@ static void goodix_berlin_power_off(struct goodix_berlin_core *cd)
 	gpiod_set_value_cansleep(cd->reset_gpio, 1);
 	regulator_disable(cd->avdd);
 	regulator_disable(cd->vddio);
+	if (cd->dvdd_gpio)
+		gpiod_set_value_cansleep(cd->dvdd_gpio, 0);
 }
 
 static int goodix_berlin_read_version(struct goodix_berlin_core *cd)
@@ -750,6 +762,11 @@ int goodix_berlin_probe(struct device *dev, int irq, const struct input_id *id,
 	if (IS_ERR(cd->reset_gpio))
 		return dev_err_probe(dev, PTR_ERR(cd->reset_gpio),
 				     "Failed to request reset gpio\n");
+
+	cd->dvdd_gpio = devm_gpiod_get_optional(dev, "dvdd", GPIOD_OUT_LOW);
+	if (IS_ERR(cd->dvdd_gpio))
+		return dev_err_probe(dev, PTR_ERR(cd->dvdd_gpio),
+				     "Failed to request DVDD enable gpio\n");
 
 	cd->avdd = devm_regulator_get(dev, "avdd");
 	if (IS_ERR(cd->avdd))
