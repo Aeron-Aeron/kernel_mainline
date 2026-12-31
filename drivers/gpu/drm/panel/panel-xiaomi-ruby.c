@@ -193,7 +193,7 @@ static int ruby_panel_v1_init(struct ruby_panel *panel, unsigned int vrefresh)
 static int ruby_panel_v2_init(struct ruby_panel *panel, unsigned int vrefresh)
 {
 	struct mipi_dsi_multi_context ctx = { .dsi = panel->dsi };
-	u8 fps_val = vrefresh == 120 ? 0x01 : 0x02;
+	u8 fps_val = vrefresh == 120 ? 0x00 : 0x02;
 
 	/* Source optimize */
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0xff, 0xaa, 0x55, 0xa5, 0x80);
@@ -272,7 +272,7 @@ static int ruby_panel_v2_init(struct ruby_panel *panel, unsigned int vrefresh)
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0xb2, 0x08);
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0x6f, 0x05);
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0xb2, 0x04, 0x04);
-	/* Refresh rate (0x02 = 60Hz, 0x01 = 120Hz) */
+	/* Refresh rate (0x02 = 60Hz, 0x01 = 90Hz, 0x00 = 120Hz) */
 	mipi_dsi_dcs_write_var_seq_multi(&ctx, 0x2f, fps_val);
 	/* GIR off */
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0x5f, 0x01);
@@ -335,7 +335,7 @@ static int ruby_panel_v2_init(struct ruby_panel *panel, unsigned int vrefresh)
 static int ruby_panel_v3_init(struct ruby_panel *panel, unsigned int vrefresh)
 {
 	struct mipi_dsi_multi_context ctx = { .dsi = panel->dsi };
-	u8 fps_val = vrefresh == 120 ? 0x01 : 0x02;
+	u8 fps_val = vrefresh == 120 ? 0x00 : 0x02;
 
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0x3b, 0x00, 0x0c, 0x00, 0x34);
 	/* Source optimize */
@@ -366,7 +366,7 @@ static int ruby_panel_v3_init(struct ruby_panel *panel, unsigned int vrefresh)
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0x71, 0x00);
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0x8d,
 		0x00, 0x00, 0x04, 0x37, 0x00, 0x00, 0x09, 0x5f);
-	/* Refresh rate (0x02 = 60Hz, 0x01 = 120Hz) */
+	/* Refresh rate (0x02 = 60Hz, 0x01 = 90Hz, 0x00 = 120Hz) */
 	mipi_dsi_dcs_write_var_seq_multi(&ctx, 0x2f, fps_val);
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0x2a, 0x00, 0x00, 0x04, 0x37);
 	mipi_dsi_dcs_write_seq_multi(&ctx, 0x2b, 0x00, 0x00, 0x09, 0x5f);
