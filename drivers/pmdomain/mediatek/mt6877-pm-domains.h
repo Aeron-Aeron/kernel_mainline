@@ -7,6 +7,8 @@
 
 #include "mtk-pm-domains.h"
 
+#define MT6877_CONN_PROT_STEP1_0_MASK	(BIT(13) | BIT(18))
+#define MT6877_CONN_PROT_STEP2_0_MASK	(BIT(14) | BIT(19))
 #define MT6877_AUDIO_PROT_STEP1_0_MASK	BIT(4)
 #define MT6877_CAM_PROT_STEP1_0_MASK	BIT(0)
 #define MT6877_CAM_PROT_STEP1_1_MASK	(BIT(0) | BIT(2))
@@ -16,6 +18,20 @@
 #define MT6877_MFG1_PROT_STEP2_0_MASK	GENMASK(22, 21)
 
 static const struct scpsys_domain_data scpsys_domain_data_mt6877_camera[] = {
+	[MT6877_POWER_DOMAIN_CONN] = {
+		.name = "conn",
+		.sta_mask = BIT(1),
+		.ctl_offs = 0x0e04,
+		.bp_cfg = {
+			BUS_PROT_WR_IGN(INFRA, MT6877_CONN_PROT_STEP1_0_MASK,
+					0x02a0, 0x02a4, 0x0228),
+			BUS_PROT_WR_IGN(INFRA, MT6877_CONN_PROT_STEP2_0_MASK,
+					0x02a0, 0x02a4, 0x0228),
+		},
+		.pwr_sta_offs = 0x0ef0,
+		.pwr_sta2nd_offs = 0x0ef4,
+		.caps = MTK_SCPD_KEEP_DEFAULT_OFF,
+	},
 	[MT6877_POWER_DOMAIN_AUDIO] = {
 		.name = "audio",
 		.sta_mask = BIT(21),
