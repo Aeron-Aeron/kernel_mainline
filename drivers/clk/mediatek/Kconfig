@@ -1180,6 +1180,27 @@ config COMMON_CLK_MT6877_MMSYS
 	help
 	  This driver supports MediaTek MT6877 mmsys clocks.
 
+config COMMON_CLK_MT6877_IMGSYS
+	tristate "Clock driver for MediaTek MT6877 imgsys"
+	depends on COMMON_CLK_MT6877
+	default COMMON_CLK_MT6877
+	help
+	  This driver supports MediaTek MT6877 imgsys and imgsys2 clocks.
+
+config COMMON_CLK_MT6877_VDECSYS
+	tristate "Clock driver for MediaTek MT6877 vdecsys"
+	depends on COMMON_CLK_MT6877
+	default COMMON_CLK_MT6877
+	help
+	  This driver supports MediaTek MT6877 vdecsys clocks.
+
+config COMMON_CLK_MT6877_VENCSYS
+	tristate "Clock driver for MediaTek MT6877 vencsys"
+	depends on COMMON_CLK_MT6877
+	default COMMON_CLK_MT6877
+	help
+	  This driver supports MediaTek MT6877 vencsys clocks.
+
 config COMMON_CLK_MT6877_MDPSYS
 	tristate "Clock driver for MediaTek MT6877 mdpsys"
 	depends on COMMON_CLK_MT6877
