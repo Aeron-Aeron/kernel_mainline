@@ -18,6 +18,7 @@
 struct mt6315_regulator_info {
 	struct regulator_desc desc;
 	u32 status_reg;
+	u32 da_vsel_reg;
 	u32 lp_mode_mask;
 	u32 lp_mode_shift;
 };
@@ -31,7 +32,7 @@ struct mt6315_chip {
 	struct regmap *regmap;
 };
 
-#define MT_BUCK(_name, _bid, _supply, _vsel)			\
+#define MT_BUCK(_name, _bid, _supply, _vsel, _da_vsel)		\
 [_bid] = {							\
 	.desc = {						\
 		.name = _name,					\
@@ -52,6 +53,7 @@ struct mt6315_chip {
 		.of_map_mode = mt6315_map_mode,			\
 	},							\
 	.status_reg = _bid##_DBG4,				\
+	.da_vsel_reg = _da_vsel,				\
 	.lp_mode_mask = BIT(_bid),				\
 	.lp_mode_shift = _bid,					\
 }
@@ -176,11 +178,25 @@ static int mt6315_get_status(struct regulator_dev *rdev)
 	return (regval & BIT(0)) ? REGULATOR_STATUS_ON : REGULATOR_STATUS_OFF;
 }
 
+static int mt6315_regulator_get_voltage_sel(struct regulator_dev *rdev)
+{
+	const struct mt6315_regulator_info *info;
+	u32 regval;
+	int ret;
+
+	info = container_of_const(rdev->desc, struct mt6315_regulator_info, desc);
+	ret = regmap_read(rdev->regmap, info->da_vsel_reg, &regval);
+	if (ret)
+		return ret;
+
+	return regval & 0xff;
+}
+
 static const struct regulator_ops mt6315_volt_range_ops = {
 	.list_voltage = regulator_list_voltage_linear_range,
 	.map_voltage = regulator_map_voltage_linear_range,
 	.set_voltage_sel = regulator_set_voltage_sel_regmap,
-	.get_voltage_sel = regulator_get_voltage_sel_regmap,
+	.get_voltage_sel = mt6315_regulator_get_voltage_sel,
 	.set_voltage_time_sel = regulator_set_voltage_time_sel,
 	.enable = regulator_enable_regmap,
 	.disable = regulator_disable_regmap,
@@ -191,10 +207,10 @@ static const struct regulator_ops mt6315_volt_range_ops = {
 };
 
 static const struct mt6315_regulator_info mt6315_regulators[MT6315_VBUCK_MAX] = {
-	MT_BUCK("vbuck1", MT6315_VBUCK1, "pvdd1", MT6315_BUCK_TOP_ELR0),
-	MT_BUCK("vbuck2", MT6315_VBUCK2, "pvdd2", MT6315_BUCK_TOP_ELR2),
-	MT_BUCK("vbuck3", MT6315_VBUCK3, "pvdd3", MT6315_BUCK_TOP_ELR4),
-	MT_BUCK("vbuck4", MT6315_VBUCK4, "pvdd4", MT6315_BUCK_TOP_ELR6),
+	MT_BUCK("vbuck1", MT6315_VBUCK1, "pvdd1", MT6315_BUCK_TOP_ELR0, MT6315_VBUCK1_DBG0),
+	MT_BUCK("vbuck2", MT6315_VBUCK2, "pvdd2", MT6315_BUCK_TOP_ELR2, MT6315_VBUCK2_DBG0),
+	MT_BUCK("vbuck3", MT6315_VBUCK3, "pvdd3", MT6315_BUCK_TOP_ELR4, MT6315_VBUCK3_DBG0),
+	MT_BUCK("vbuck4", MT6315_VBUCK4, "pvdd4", MT6315_BUCK_TOP_ELR6, MT6315_VBUCK4_DBG0),
 };
 
 static const struct regmap_config mt6315_regmap_config = {
