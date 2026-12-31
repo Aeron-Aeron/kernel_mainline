@@ -18,6 +18,7 @@
 #include <video/mipi_display.h>
 #include <video/videomode.h>
 
+#include <drm/display/drm_dsc.h>
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_bridge.h>
 #include <drm/drm_bridge_connector.h>
@@ -71,7 +72,7 @@
 
 #define DSI_PSCTRL		0x1c
 #define DSI_PS_WC			GENMASK(13, 0)
-#define DSI_PS_SEL			GENMASK(17, 16)
+#define DSI_PS_SEL			GENMASK(18, 16)
 #define PACKED_PS_16BIT_RGB565		0
 #define PACKED_PS_18BIT_RGB666		1
 #define LOOSELY_PS_24BIT_RGB666		2
@@ -196,6 +197,7 @@ struct mtk_dsi_driver_data {
 	const u32 reg_shadow_dbg_off;
 	bool has_shadow_ctl;
 	bool has_size_ctl;
+	bool has_dsc;
 	bool cmdq_long_packet_ctl;
 	bool support_per_frame_lp;
 	bool dphy_timing_mt6877;
@@ -217,6 +219,7 @@ struct mtk_dsi {
 	struct clk *hs_clk;
 
 	u32 data_rate;
+	unsigned long hs_rate;
 
 	unsigned long mode_flags;
 	enum mipi_dsi_pixel_format format;
@@ -228,6 +231,7 @@ struct mtk_dsi {
 	bool lanes_ready;
 	u32 irq_data;
 	wait_queue_head_t irq_wait_queue;
+	const struct drm_dsc_config *dsc;
 	const struct mtk_dsi_driver_data *driver_data;
 };
 
@@ -429,37 +433,53 @@ static void mtk_dsi_ps_control(struct mtk_dsi *dsi, bool config_vact)
 {
 	u32 dsi_buf_bpp, ps_val, ps_wc, vact_nl;
 
-	if (dsi->format == MIPI_DSI_FMT_RGB565)
-		dsi_buf_bpp = 2;
-	else
-		dsi_buf_bpp = 3;
+	if (dsi->driver_data->has_dsc || dsi->dsc) {
+		if (dsi->dsc)
+			ps_wc = dsi->dsc->slice_chunk_size *
+				max_t(u32, dsi->dsc->slice_count, 1);
+		else
+			ps_wc = dsi->vm.hactive;
 
-	/* Word count */
-	ps_wc = FIELD_PREP(DSI_PS_WC, dsi->vm.hactive * dsi_buf_bpp);
-	ps_val = ps_wc;
+		ps_val = FIELD_PREP(DSI_PS_WC, ps_wc) |
+			 FIELD_PREP(DSI_PS_SEL, 5);
+		if (dsi->driver_data->has_size_ctl)
+			writel(FIELD_PREP(DSI_HEIGHT, dsi->vm.vactive) |
+			       FIELD_PREP(DSI_WIDTH, DIV_ROUND_UP(ps_wc, 3)),
+			       dsi->regs + DSI_SIZE_CON);
+	} else {
+		if (dsi->format == MIPI_DSI_FMT_RGB565)
+			dsi_buf_bpp = 2;
+		else
+			dsi_buf_bpp = 3;
 
-	/* Pixel Stream type */
-	switch (dsi->format) {
-	default:
-		fallthrough;
-	case MIPI_DSI_FMT_RGB888:
-		ps_val |= FIELD_PREP(DSI_PS_SEL, PACKED_PS_24BIT_RGB888);
-		break;
-	case MIPI_DSI_FMT_RGB666:
-		ps_val |= FIELD_PREP(DSI_PS_SEL, LOOSELY_PS_24BIT_RGB666);
-		break;
-	case MIPI_DSI_FMT_RGB666_PACKED:
-		ps_val |= FIELD_PREP(DSI_PS_SEL, PACKED_PS_18BIT_RGB666);
-		break;
-	case MIPI_DSI_FMT_RGB565:
-		ps_val |= FIELD_PREP(DSI_PS_SEL, PACKED_PS_16BIT_RGB565);
-		break;
+		/* Word count */
+		ps_wc = FIELD_PREP(DSI_PS_WC, dsi->vm.hactive * dsi_buf_bpp);
+		ps_val = ps_wc;
+
+		/* Pixel Stream type */
+		switch (dsi->format) {
+		default:
+			fallthrough;
+		case MIPI_DSI_FMT_RGB888:
+			ps_val |= FIELD_PREP(DSI_PS_SEL, PACKED_PS_24BIT_RGB888);
+			break;
+		case MIPI_DSI_FMT_RGB666:
+			ps_val |= FIELD_PREP(DSI_PS_SEL, LOOSELY_PS_24BIT_RGB666);
+			break;
+		case MIPI_DSI_FMT_RGB666_PACKED:
+			ps_val |= FIELD_PREP(DSI_PS_SEL, PACKED_PS_18BIT_RGB666);
+			break;
+		case MIPI_DSI_FMT_RGB565:
+			ps_val |= FIELD_PREP(DSI_PS_SEL, PACKED_PS_16BIT_RGB565);
+			break;
+		}
 	}
 
 	if (config_vact) {
 		vact_nl = FIELD_PREP(VACT_NL, dsi->vm.vactive);
 		writel(vact_nl, dsi->regs + DSI_VACT_NL);
-		writel(ps_wc, dsi->regs + DSI_HSTX_CKL_WC);
+		if (!dsi->driver_data->has_dsc)
+			writel(ps_wc, dsi->regs + DSI_HSTX_CKL_WC);
 	}
 	writel(ps_val, dsi->regs + DSI_PSCTRL);
 }
@@ -597,6 +617,27 @@ static void mtk_dsi_config_vdo_timing_per_line_lp(struct mtk_dsi *dsi)
 	writel(horizontal_frontporch_byte, dsi->regs + DSI_HFP_WC);
 }
 
+static void mtk_dsi_config_vdo_timing_dsc(struct mtk_dsi *dsi)
+{
+	struct videomode *vm = &dsi->vm;
+	u32 dsi_tmp_buf_bpp = dsi->format == MIPI_DSI_FMT_RGB565 ? 2 : 3;
+	u32 hsa_byte, hbp_byte, hfp_byte;
+
+	if (dsi->mode_flags & MIPI_DSI_MODE_VIDEO_SYNC_PULSE) {
+		hsa_byte = ALIGN(max_t(s32, vm->hsync_len * dsi_tmp_buf_bpp - 10, 4), 4);
+		hbp_byte = ALIGN(max_t(s32, vm->hback_porch * dsi_tmp_buf_bpp - 10, 4), 4);
+	} else {
+		hsa_byte = ALIGN(max_t(s32, vm->hsync_len * dsi_tmp_buf_bpp - 4, 4), 4);
+		hbp_byte = ALIGN(max_t(s32, (vm->hback_porch + vm->hsync_len) *
+					    dsi_tmp_buf_bpp - 10, 4), 4);
+	}
+	hfp_byte = ALIGN(max_t(s32, vm->hfront_porch * dsi_tmp_buf_bpp - 12, 4), 4);
+
+	writel(hsa_byte, dsi->regs + DSI_HSA_WC);
+	writel(hbp_byte, dsi->regs + DSI_HBP_WC);
+	writel(hfp_byte, dsi->regs + DSI_HFP_WC);
+}
+
 static void mtk_dsi_config_vdo_timing(struct mtk_dsi *dsi)
 {
 	struct videomode *vm = &dsi->vm;
@@ -611,7 +652,9 @@ static void mtk_dsi_config_vdo_timing(struct mtk_dsi *dsi)
 			FIELD_PREP(DSI_WIDTH, vm->hactive),
 			dsi->regs + DSI_SIZE_CON);
 
-	if (dsi->driver_data->support_per_frame_lp)
+	if (dsi->driver_data->has_dsc || dsi->dsc)
+		mtk_dsi_config_vdo_timing_dsc(dsi);
+	else if (dsi->driver_data->support_per_frame_lp)
 		mtk_dsi_config_vdo_timing_per_frame_lp(dsi);
 	else
 		mtk_dsi_config_vdo_timing_per_line_lp(dsi);
@@ -738,8 +781,17 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 	}
 	bit_per_pixel = ret;
 
-	dsi->data_rate = DIV_ROUND_UP_ULL(dsi->vm.pixelclock * bit_per_pixel,
-					  dsi->lanes);
+	/*
+	 * A panel may provide its lane rate when its link uses compression.
+	 * The pixel format still describes the uncompressed framebuffer, so
+	 * calculating from it would overestimate the required DSI rate.
+	 */
+	if (dsi->dsc && dsi->hs_rate) {
+		dsi->data_rate = dsi->hs_rate;
+	} else {
+		dsi->data_rate = DIV_ROUND_UP_ULL(dsi->vm.pixelclock * bit_per_pixel,
+						  dsi->lanes);
+	}
 
 	ret = clk_set_rate(dsi->hs_clk, dsi->data_rate);
 	if (ret < 0) {
@@ -911,6 +963,13 @@ mtk_dsi_bridge_mode_valid(struct drm_bridge *bridge,
 	struct mtk_dsi *dsi = bridge_to_dsi(bridge);
 	int bpp;
 
+	if (dsi->dsc && dsi->hs_rate) {
+		if (DIV_ROUND_UP(dsi->hs_rate, 1000) > 2500000)
+			return MODE_CLOCK_HIGH;
+
+		return MODE_OK;
+	}
+
 	bpp = mipi_dsi_pixel_format_to_bpp(dsi->format);
 	if (bpp < 0)
 		return MODE_ERROR;
@@ -996,6 +1055,13 @@ unsigned int mtk_dsi_encoder_index(struct device *dev)
 	return encoder_index;
 }
 
+const struct drm_dsc_config *mtk_dsi_get_dsc_config(struct device *dev)
+{
+	struct mtk_dsi *dsi = dev_get_drvdata(dev);
+
+	return dsi->dsc;
+}
+
 static int mtk_dsi_bind(struct device *dev, struct device *master, void *data)
 {
 	int ret;
@@ -1032,7 +1098,9 @@ static int mtk_dsi_host_attach(struct mipi_dsi_host *host,
 
 	dsi->lanes = device->lanes;
 	dsi->format = device->format;
+	dsi->hs_rate = device->hs_rate;
 	dsi->mode_flags = device->mode_flags;
+	dsi->dsc = device->dsc;
 	dsi->next_bridge = devm_drm_of_get_bridge(dev, dev->of_node, 1, 0);
 	if (IS_ERR(dsi->next_bridge)) {
 		ret = PTR_ERR(dsi->next_bridge);
@@ -1064,6 +1132,7 @@ static int mtk_dsi_host_detach(struct mipi_dsi_host *host,
 
 	component_del(host->dev, &mtk_dsi_component_ops);
 	drm_bridge_remove(&dsi->bridge);
+	dsi->dsc = NULL;
 	return 0;
 }
 
