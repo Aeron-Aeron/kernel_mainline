@@ -171,6 +171,17 @@ static int mt6360_tcpc_probe(struct platform_device *pdev)
 		return ret;
 	}
 
+	ret = mt6360_tcpc_write16(mti->tdata.regmap, TCPC_ALERT_MASK,
+				  TCPC_ALERT_TX_SUCCESS | TCPC_ALERT_TX_DISCARDED |
+				  TCPC_ALERT_TX_FAILED | TCPC_ALERT_RX_HARD_RST |
+				  TCPC_ALERT_RX_STATUS | TCPC_ALERT_POWER_STATUS |
+				  TCPC_ALERT_CC_STATUS);
+	if (ret) {
+		disable_irq(mti->irq);
+		tcpci_unregister_port(mti->tcpci);
+		return ret;
+	}
+
 	device_init_wakeup(&pdev->dev, true);
 	platform_set_drvdata(pdev, mti);
 
