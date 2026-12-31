@@ -2835,6 +2835,7 @@ static int mt6877_afe_pcm_dev_probe(struct platform_device *pdev)
 	int ret, i, irq_id;
 	struct mtk_base_afe *afe;
 	struct mt6877_afe_private *afe_priv;
+	struct regmap *regmap;
 	struct device *dev;
 
 	ret = dma_set_mask_and_coherent(&pdev->dev, DMA_BIT_MASK(34));
@@ -2869,26 +2870,35 @@ static int mt6877_afe_pcm_dev_probe(struct platform_device *pdev)
 	if (!pm_runtime_enabled(&pdev->dev))
 		goto err_pm_disable;
 
-	/* regmap init: registers live in the parent audsys syscon */
-	afe->regmap = syscon_node_to_regmap(dev->parent->of_node);
-	if (IS_ERR(afe->regmap))
-		return dev_err_probe(dev, PTR_ERR(afe->regmap),
-				     "could not get regmap from parent\n");
+	/* registers live in the parent audsys syscon */
+	regmap = syscon_node_to_regmap(dev->parent->of_node);
+	if (IS_ERR(regmap)) {
+		ret = dev_err_probe(dev, PTR_ERR(regmap),
+				    "could not get regmap from parent\n");
+		goto err_pm_disable;
+	}
 
-	ret = regmap_attach_dev(dev, afe->regmap, &mt6877_afe_regmap_config);
-	if (ret)
-		return dev_err_probe(dev, ret, "regmap_attach_dev fail\n");
+	/*
+	 * The syscon has no register cache. Add one with the power on, so that
+	 * it starts from the values in hardware. The runtime PM callbacks leave
+	 * the registers alone until afe->regmap is set.
+	 */
+	ret = pm_runtime_resume_and_get(dev);
+	if (ret) {
+		dev_err_probe(dev, ret, "failed to power on\n");
+		goto err_pm_disable;
+	}
 
-	/* enable clock for regcache get default value from hw */
-	ret = pm_runtime_get_sync(&pdev->dev);
-	if (ret)
-		dev_err(dev, "get_ret:%d, rpm_error:%d\n",
-			ret, dev->power.runtime_error);
+	ret = regmap_reinit_cache(regmap, &mt6877_afe_regmap_config);
+	pm_runtime_put_sync(dev);
+	if (ret) {
+		dev_err_probe(dev, ret, "failed to add the register cache\n");
+		goto err_pm_disable;
+	}
 
-	ret = pm_runtime_put_sync(&pdev->dev);
-	if (ret)
-		dev_err(dev, "put_ret:%d, rpm_error:%d\n",
-			ret, dev->power.runtime_error);
+	afe->regmap = regmap;
+	regcache_cache_only(afe->regmap, true);
+	regcache_mark_dirty(afe->regmap);
 
 	dev_info(dev, "%s(), mt6877_afe_gpio_init\n", __func__);
 
