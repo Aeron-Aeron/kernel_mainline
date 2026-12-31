@@ -1118,21 +1118,10 @@ const struct drm_dsc_config *mtk_dsi_get_dsc_config(struct device *dev)
 
 static int mtk_dsi_bind(struct device *dev, struct device *master, void *data)
 {
-	int ret;
 	struct drm_device *drm = data;
 	struct mtk_dsi *dsi = dev_get_drvdata(dev);
 
-	ret = mtk_dsi_encoder_init(drm, dsi);
-	if (ret)
-		return ret;
-
-	if (dsi->rst) {
-		ret = reset_control_reset(dsi->rst);
-		if (ret)
-			return ret;
-	}
-
-	return 0;
+	return mtk_dsi_encoder_init(drm, dsi);
 }
 
 static void mtk_dsi_unbind(struct device *dev, struct device *master,
