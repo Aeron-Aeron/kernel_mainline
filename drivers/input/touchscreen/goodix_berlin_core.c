@@ -263,8 +263,8 @@ static int goodix_berlin_power_on(struct goodix_berlin_core *cd)
 		goto err_dvdd_disable;
 	}
 
-	/* Vendor waits 3ms for VDDIO to settle */
-	usleep_range(3000, 3100);
+	/* Xiaomi's GT9916 driver waits 30 ms for VDDIO to settle. */
+	usleep_range(30000, 31000);
 
 	error = regulator_enable(cd->avdd);
 	if (error) {
@@ -277,15 +277,12 @@ static int goodix_berlin_power_on(struct goodix_berlin_core *cd)
 
 	gpiod_set_value_cansleep(cd->reset_gpio, 0);
 
-	/* Vendor waits 4ms for Firmware to initialize */
-	usleep_range(4000, 4100);
+	/* Xiaomi's GT9916 driver waits 100 ms for firmware to boot. */
+	msleep(GOODIX_BERLIN_NORMAL_RESET_DELAY_MS);
 
 	error = goodix_berlin_dev_confirm(cd);
 	if (error)
 		goto err_dev_reset;
-
-	/* Vendor waits 100ms for Firmware to fully boot */
-	msleep(GOODIX_BERLIN_NORMAL_RESET_DELAY_MS);
 
 	return 0;
 
