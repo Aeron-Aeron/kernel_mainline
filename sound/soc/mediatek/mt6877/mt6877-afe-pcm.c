@@ -2582,7 +2582,6 @@ static bool mt6877_is_volatile_reg(struct device *dev, unsigned int reg)
 	case AFE_DL9_END:
 	case AFE_ADDA_MTKAIF_MON0:
 	case AFE_ADDA_MTKAIF_MON1:
-	case AFE_AUD_PAD_TOP:
 	case AFE_DL_NLE_R_MON0:
 	case AFE_DL_NLE_R_MON1:
 	case AFE_DL_NLE_R_MON2:
