@@ -47,6 +47,9 @@
 #define RTC_OFFSET_YEAR                6
 #define RTC_OFFSET_COUNT       7
 
+/* The year register counts from 1968, tm_year from 1900 */
+#define RTC_MIN_YEAR_OFFSET    68
+
 #define RTC_AL_SEC             0x0018
 
 /* The high byte of four of the alarms is spare, always-on storage */
