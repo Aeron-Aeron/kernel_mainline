@@ -1467,4 +1467,13 @@ config DRM_PANEL_XINPENG_XPP055C272
 	  Say Y here if you want to enable support for the Xinpeng
 	  XPP055C272 controller for 720x1280 LCD panels with MIPI/RGB/SPI
 	  system interfaces.
+config DRM_PANEL_XIAOMI_RUBY
+	tristate "Xiaomi Ruby (Redmi Note 12 Pro) DSI panels"
+	depends on OF
+	depends on DRM_MIPI_DSI
+	depends on BACKLIGHT_CLASS_DEVICE
+	help
+	  Say Y here if you want to enable support for the DSI panels
+	  found on the Xiaomi Ruby (Redmi Note 12 Pro / Pro+ 5G) smartphone.
+
 endmenu
