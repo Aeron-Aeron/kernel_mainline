@@ -34,6 +34,7 @@
 #include "mtk_drm_drv.h"
 
 #define DSI_START		0x00
+#define VM_CMD_START			BIT(16)
 
 #define DSI_INTEN		0x08
 
@@ -43,6 +44,7 @@
 #define TE_RDY_INT_FLAG			BIT(2)
 #define VM_DONE_INT_FLAG		BIT(3)
 #define EXT_TE_RDY_INT_FLAG		BIT(4)
+#define VM_CMD_DONE_INT_FLAG		BIT(5)
 #define DSI_BUSY			BIT(31)
 
 #define DSI_CON_CTRL		0x10
@@ -142,7 +144,12 @@
 
 /* DSI_VM_CMD_CON */
 #define VM_CMD_EN			BIT(0)
+#define VM_LONG_PACKET			BIT(1)
 #define TS_VFP_EN			BIT(5)
+#define DSI_VM_CMD_DATA0		0x134
+#define DSI_VM_CMD_DATA10		0x180
+#define DSI_VM_CMD_DATA20		0x1a0
+#define DSI_VM_CMD_DATA30		0x1b0
 
 /* DSI_SHADOW_DEBUG */
 #define FORCE_COMMIT			BIT(0)
@@ -1282,6 +1289,59 @@ static ssize_t mtk_dsi_host_send_cmd(struct mtk_dsi *dsi,
 		return 0;
 }
 
+static int mtk_dsi_host_send_vm_cmd(struct mtk_dsi *dsi,
+				    const struct mipi_dsi_msg *msg)
+{
+	static const u32 data_banks[] = {
+		DSI_VM_CMD_DATA0,
+		DSI_VM_CMD_DATA10,
+		DSI_VM_CMD_DATA20,
+		DSI_VM_CMD_DATA30,
+	};
+	const u8 *tx_buf = msg->tx_buf;
+	u32 reg_val, val;
+	size_t i, j, end;
+	int ret;
+
+	if (msg->tx_len > 2) {
+		for (i = 0; i < msg->tx_len; i += 4) {
+			u32 word = 0;
+
+			end = min(i + 4, msg->tx_len);
+			for (j = i; j < end; j++)
+				word |= (u32)tx_buf[j] << ((j - i) * 8);
+
+			writel(word,
+			       dsi->regs + data_banks[i / 16] + (i % 16));
+		}
+		reg_val = ((u32)msg->tx_len << 16) | (msg->type << 8) |
+			  VM_LONG_PACKET;
+	} else if (msg->tx_len == 2) {
+		reg_val = ((u32)tx_buf[1] << 24) | ((u32)tx_buf[0] << 16) |
+			  (msg->type << 8);
+	} else {
+		reg_val = ((u32)tx_buf[0] << 16) | (msg->type << 8);
+	}
+
+	reg_val |= VM_CMD_EN | TS_VFP_EN;
+	writel(reg_val, dsi->regs + dsi->driver_data->reg_vm_cmd_off);
+
+	/*
+	 * Poll DSI_INTSTA instead of enabling VM_CMD_DONE in DSI_INTEN:
+	 * mtk_dsi_irq() spins on DSI_BUSY, which stays asserted during video mode.
+	 */
+	mtk_dsi_mask(dsi, DSI_INTSTA, VM_CMD_DONE_INT_FLAG, 0);
+	mtk_dsi_mask(dsi, DSI_START, VM_CMD_START, 0);
+	mtk_dsi_mask(dsi, DSI_START, VM_CMD_START, VM_CMD_START);
+
+	ret = readl_poll_timeout(dsi->regs + DSI_INTSTA, val,
+				 val & VM_CMD_DONE_INT_FLAG, 500, 100000);
+	mtk_dsi_mask(dsi, DSI_START, VM_CMD_START, 0);
+	mtk_dsi_mask(dsi, DSI_INTSTA, VM_CMD_DONE_INT_FLAG, 0);
+
+	return ret ? -ETIME : 0;
+}
+
 static ssize_t mtk_dsi_host_transfer(struct mipi_dsi_host *host,
 				     const struct mipi_dsi_msg *msg)
 {
@@ -1296,6 +1356,12 @@ static ssize_t mtk_dsi_host_transfer(struct mipi_dsi_host *host,
 	int ret, i;
 
 	dsi_mode = readl(dsi->regs + DSI_MODE_CTRL);
+	if ((dsi_mode & MODE) && !MTK_DSI_HOST_IS_READ(msg->type) &&
+	    dsi->enabled && (readl(dsi->regs + DSI_START) & BIT(0)) &&
+	    dsi->driver_data->reg_vm_cmd_off == 0x130 &&
+	    msg->tx_buf && msg->tx_len > 0 && msg->tx_len <= 64)
+		return mtk_dsi_host_send_vm_cmd(dsi, msg);
+
 	if (dsi_mode & MODE) {
 		if (dsi->enabled || (readl(dsi->regs + DSI_START) & BIT(0))) {
 			ret = mtk_dsi_switch_to_cmd_mode(dsi, VM_DONE_INT_FLAG, 500);
