@@ -221,7 +221,7 @@ int mt6877_adda_dl_gain_control(bool mute)
 			   DL_2_GAIN_CTL_PRE_MASK_SFT,
 			   dl_2_gain_ctl << DL_2_GAIN_CTL_PRE_SFT);
 
-	dev_info(local_afe->dev, "%s(), adda_dl_gain %x\n",
+	dev_dbg(local_afe->dev, "%s(), adda_dl_gain %x\n",
 		 __func__, dl_2_gain_ctl);
 
 	pm_runtime_put(local_afe->dev);

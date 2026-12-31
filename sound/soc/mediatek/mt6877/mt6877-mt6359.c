@@ -37,7 +37,7 @@ static int mt6877_mt6359_mtkaif_calibration(struct snd_soc_pcm_runtime *rtd)
 	int counter;
 	int mtkaif_calib_ok;
 
-	dev_info(afe->dev, "%s(), start\n", __func__);
+	dev_dbg(afe->dev, "%s(), start\n", __func__);
 
 	pm_runtime_get_sync(afe->dev);
 
@@ -180,7 +180,7 @@ static int mt6877_mt6359_mtkaif_calibration(struct snd_soc_pcm_runtime *rtd)
 				   0x1 << RG_ADDA6_MTKAIF_RX_SYNC_WORD2_DISABLE_SFT);
 	pm_runtime_put(afe->dev);
 
-	dev_info(afe->dev, "%s(), mtkaif_chosen_phase[0/1/2]:%d/%d/%d, miso_need_calib[%d/%d/%d]\n",
+	dev_dbg(afe->dev, "%s(), mtkaif_chosen_phase[0/1/2]:%d/%d/%d, miso_need_calib[%d/%d/%d]\n",
 		 __func__,
 		 afe_priv->mtkaif_chosen_phase[0],
 		 afe_priv->mtkaif_chosen_phase[1],
@@ -214,7 +214,7 @@ static int mt6877_mt6359_init(struct snd_soc_pcm_runtime *rtd)
 static int mt6877_i2s_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
 				      struct snd_pcm_hw_params *params)
 {
-	dev_info(rtd->dev, "%s(), fix format to 32bit\n", __func__);
+	dev_dbg(rtd->dev, "%s(), fix format to 32bit\n", __func__);
 
 	/* fix BE i2s format to 32bit, clean param mask first */
 	snd_mask_reset_range(hw_param_mask(params, SNDRV_PCM_HW_PARAM_FORMAT),
@@ -934,9 +934,9 @@ static int mt6877_mt6359_dev_probe(struct platform_device *pdev)
 	int ret, i;
 	const char *name;
 
-	dev_info(&pdev->dev, "%s(), ++\n", __func__);
+	dev_dbg(&pdev->dev, "%s(), ++\n", __func__);
 
-	dev_info(&pdev->dev, "%s(), update platform dai\n", __func__);
+	dev_dbg(&pdev->dev, "%s(), update platform dai\n", __func__);
 
 	platform_node = of_parse_phandle(pdev->dev.of_node,
 					 "mediatek,platform", 0);
@@ -948,7 +948,7 @@ static int mt6877_mt6359_dev_probe(struct platform_device *pdev)
 	dsp_node = of_parse_phandle(pdev->dev.of_node,
 				    "mediatek,snd_audio_dsp", 0);
 	if (!dsp_node)
-		dev_info(&pdev->dev, "Property 'snd_audio_dsp' missing or invalid\n");
+		dev_dbg(&pdev->dev, "Property 'snd_audio_dsp' missing or invalid\n");
 
 	for (i = 0; i < card->num_links; i++) {
 		/* COMP_DUMMY() leaves an empty array for the core to fill in */
@@ -978,7 +978,7 @@ static int mt6877_mt6359_dev_probe(struct platform_device *pdev)
 	}
 	of_node_put(speaker_node);
 
-	dev_info(&pdev->dev, "%s(), update audio-codec dai\n", __func__);
+	dev_dbg(&pdev->dev, "%s(), update audio-codec dai\n", __func__);
 
 	codec_node = of_parse_phandle(pdev->dev.of_node,
 				      "mediatek,audio-codec", 0);
@@ -998,7 +998,7 @@ static int mt6877_mt6359_dev_probe(struct platform_device *pdev)
 
 	card->dev = &pdev->dev;
 
-	dev_info(&pdev->dev, "%s(), devm_snd_soc_register_card\n", __func__);
+	dev_dbg(&pdev->dev, "%s(), devm_snd_soc_register_card\n", __func__);
 
 	ret = devm_snd_soc_register_card(&pdev->dev, card);
 	if (ret)

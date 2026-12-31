@@ -282,7 +282,7 @@ int mt6877_afe_dram_request(struct device *dev)
 	struct mt6877_afe_private *afe_priv = afe->platform_priv;
 	struct arm_smccc_res res;
 
-	dev_info(dev, "%s(), dram_resource_counter %d\n",
+	dev_dbg(dev, "%s(), dram_resource_counter %d\n",
 		 __func__, afe_priv->dram_resource_counter);
 
 	mutex_lock(&mutex_request_dram);
@@ -304,7 +304,7 @@ int mt6877_afe_dram_release(struct device *dev)
 	struct mt6877_afe_private *afe_priv = afe->platform_priv;
 	struct arm_smccc_res res;
 
-	dev_info(dev, "%s(), dram_resource_counter %d\n",
+	dev_dbg(dev, "%s(), dram_resource_counter %d\n",
 		 __func__, afe_priv->dram_resource_counter);
 
 	mutex_lock(&mutex_request_dram);

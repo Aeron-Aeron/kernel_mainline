@@ -121,7 +121,7 @@ static int mt6877_fe_trigger(struct snd_pcm_substream *substream, int cmd,
 	int fs;
 	int ret = 0;
 
-	dev_info(afe->dev, "%s(), %s cmd %d, irq_id %d\n",
+	dev_dbg(afe->dev, "%s(), %s cmd %d, irq_id %d\n",
 		 __func__, memif->data->name, cmd, irq_id);
 
 	switch (cmd) {
@@ -556,7 +556,7 @@ static int mt6877_irq_cnt1_set(struct snd_kcontrol *kcontrol,
 	int irq_id = memif->irq_usage;
 	int irq_cnt = afe_priv->irq_cnt[memif_num];
 
-	dev_info(afe->dev, "%s(), irq_id %d, irq_cnt = %d, value = %ld\n",
+	dev_dbg(afe->dev, "%s(), irq_id %d, irq_cnt = %d, value = %ld\n",
 		 __func__,
 		 irq_id, irq_cnt,
 		 ucontrol->value.integer.value[0]);
@@ -568,7 +568,7 @@ static int mt6877_irq_cnt1_set(struct snd_kcontrol *kcontrol,
 	afe_priv->irq_cnt[memif_num] = irq_cnt;
 
 	if (pm_runtime_status_suspended(afe->dev) || irq_id < 0) {
-		dev_info(afe->dev, "%s(), suspended || irq_id %d, not set\n",
+		dev_dbg(afe->dev, "%s(), suspended || irq_id %d, not set\n",
 			 __func__, irq_id);
 	} else {
 		struct mtk_base_afe_irq *irqs = &afe->irqs[irq_id];
@@ -606,7 +606,7 @@ static int mt6877_irq_cnt2_set(struct snd_kcontrol *kcontrol,
 	int irq_id = memif->irq_usage;
 	int irq_cnt = afe_priv->irq_cnt[memif_num];
 
-	dev_info(afe->dev, "%s(), irq_id %d, irq_cnt = %d, value = %ld\n",
+	dev_dbg(afe->dev, "%s(), irq_id %d, irq_cnt = %d, value = %ld\n",
 		 __func__,
 		 irq_id, irq_cnt,
 		 ucontrol->value.integer.value[0]);
@@ -618,7 +618,7 @@ static int mt6877_irq_cnt2_set(struct snd_kcontrol *kcontrol,
 	afe_priv->irq_cnt[memif_num] = irq_cnt;
 
 	if (pm_runtime_status_suspended(afe->dev) || irq_id < 0) {
-		dev_info(afe->dev, "%s(), suspended || irq_id %d, not set\n",
+		dev_dbg(afe->dev, "%s(), suspended || irq_id %d, not set\n",
 			 __func__, irq_id);
 	} else {
 		struct mtk_base_afe_irq *irqs = &afe->irqs[irq_id];
@@ -655,7 +655,7 @@ static int mt6877_deep_irq_cnt_set(struct snd_kcontrol *kcontrol,
 	int irq_id = memif->irq_usage;
 	int irq_cnt = afe_priv->irq_cnt[memif_num];
 
-	dev_info(afe->dev, "%s(), irq_id %d, irq_cnt = %d, value = %ld\n",
+	dev_dbg(afe->dev, "%s(), irq_id %d, irq_cnt = %d, value = %ld\n",
 		 __func__,
 		 irq_id, irq_cnt,
 		 ucontrol->value.integer.value[0]);
@@ -667,7 +667,7 @@ static int mt6877_deep_irq_cnt_set(struct snd_kcontrol *kcontrol,
 	afe_priv->irq_cnt[memif_num] = irq_cnt;
 
 	if (pm_runtime_status_suspended(afe->dev) || irq_id < 0) {
-		dev_info(afe->dev, "%s(), suspended || irq_id %d, not set\n",
+		dev_dbg(afe->dev, "%s(), suspended || irq_id %d, not set\n",
 			 __func__, irq_id);
 	} else {
 		struct mtk_base_afe_irq *irqs = &afe->irqs[irq_id];
@@ -704,7 +704,7 @@ static int mt6877_voip_rx_irq_cnt_set(struct snd_kcontrol *kcontrol,
 	int irq_id = memif->irq_usage;
 	int irq_cnt = afe_priv->irq_cnt[memif_num];
 
-	dev_info(afe->dev, "%s(), irq_id %d, irq_cnt = %d, value = %ld\n",
+	dev_dbg(afe->dev, "%s(), irq_id %d, irq_cnt = %d, value = %ld\n",
 		 __func__,
 		 irq_id, irq_cnt,
 		 ucontrol->value.integer.value[0]);
@@ -716,7 +716,7 @@ static int mt6877_voip_rx_irq_cnt_set(struct snd_kcontrol *kcontrol,
 	afe_priv->irq_cnt[memif_num] = irq_cnt;
 
 	if (pm_runtime_status_suspended(afe->dev) || irq_id < 0) {
-		dev_info(afe->dev, "%s(), suspended || irq_id %d, not set\n",
+		dev_dbg(afe->dev, "%s(), suspended || irq_id %d, not set\n",
 			 __func__, irq_id);
 	} else {
 		struct mtk_base_afe_irq *irqs = &afe->irqs[irq_id];
@@ -843,7 +843,7 @@ static int mt6877_record_xrun_assert_set(struct snd_kcontrol *kcontrol,
 	struct mt6877_afe_private *afe_priv = afe->platform_priv;
 	int xrun_assert = ucontrol->value.integer.value[0];
 
-	dev_info(afe->dev, "%s(), xrun_assert %d\n", __func__, xrun_assert);
+	dev_dbg(afe->dev, "%s(), xrun_assert %d\n", __func__, xrun_assert);
 	afe_priv->xrun_assert[MT6877_RECORD_MEMIF] = xrun_assert;
 	return 0;
 }
@@ -868,7 +868,7 @@ static int mt6877_echo_ref_xrun_assert_set(struct snd_kcontrol *kcontrol,
 	struct mt6877_afe_private *afe_priv = afe->platform_priv;
 	int xrun_assert = ucontrol->value.integer.value[0];
 
-	dev_info(afe->dev, "%s(), xrun_assert %d\n", __func__, xrun_assert);
+	dev_dbg(afe->dev, "%s(), xrun_assert %d\n", __func__, xrun_assert);
 	afe_priv->xrun_assert[MT6877_ECHO_REF_MEMIF] = xrun_assert;
 	return 0;
 }
@@ -922,7 +922,7 @@ static int ul_tinyconn_event(struct snd_soc_dapm_widget *w,
 	unsigned int reg_shift;
 	unsigned int reg_mask_shift;
 
-	dev_info(afe->dev, "%s(), event 0x%x\n", __func__, event);
+	dev_dbg(afe->dev, "%s(), event 0x%x\n", __func__, event);
 
 	if (strstr(w->name, "UL1")) {
 		reg_shift = VUL1_USE_TINY_SFT;
@@ -2856,7 +2856,7 @@ static int mt6877_afe_pcm_dev_probe(struct platform_device *pdev)
 	afe->dev = &pdev->dev;
 	dev = afe->dev;
 
-	dev_info(dev, "%s(), mt6877_init_clock\n", __func__);
+	dev_dbg(dev, "%s(), mt6877_init_clock\n", __func__);
 
 	/* init audio related clock */
 	ret = mt6877_init_clock(afe);
@@ -2899,7 +2899,7 @@ static int mt6877_afe_pcm_dev_probe(struct platform_device *pdev)
 	regcache_cache_only(afe->regmap, true);
 	regcache_mark_dirty(afe->regmap);
 
-	dev_info(dev, "%s(), mt6877_afe_gpio_init\n", __func__);
+	dev_dbg(dev, "%s(), mt6877_afe_gpio_init\n", __func__);
 
 	/* init gpio */
 	ret = mt6877_afe_gpio_init(afe);
@@ -2980,7 +2980,7 @@ static int mt6877_afe_pcm_dev_probe(struct platform_device *pdev)
 	afe->request_dram_resource = mt6877_afe_dram_request;
 	afe->release_dram_resource = mt6877_afe_dram_release;
 
-	dev_info(dev, "%s(), devm_snd_soc_register_platform\n", __func__);
+	dev_dbg(dev, "%s(), devm_snd_soc_register_platform\n", __func__);
 
 	/* register platform */
 	ret = devm_snd_soc_register_component(&pdev->dev,
@@ -2992,7 +2992,7 @@ static int mt6877_afe_pcm_dev_probe(struct platform_device *pdev)
 		goto err_pm_disable;
 	}
 
-	dev_info(dev, "%s(), --\n", __func__);
+	dev_dbg(dev, "%s(), --\n", __func__);
 
 	return 0;
 
