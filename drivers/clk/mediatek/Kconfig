@@ -1166,6 +1166,13 @@ config COMMON_CLK_MT6877_MCUSYS
 	  This driver supports MediaTek MT6877 mcusys clocks used for
 	  CPU frequency scaling.
 
+config COMMON_CLK_MT6877_AUDSYS
+	tristate "Clock driver for MediaTek MT6877 audsys"
+	depends on COMMON_CLK_MT6877
+	default COMMON_CLK_MT6877
+	help
+	  This driver supports MediaTek MT6877 audsys clocks.
+
 config COMMON_CLK_MT6877_MMSYS
 	tristate "Clock driver for MediaTek MT6877 mmsys"
 	depends on COMMON_CLK_MT6877
