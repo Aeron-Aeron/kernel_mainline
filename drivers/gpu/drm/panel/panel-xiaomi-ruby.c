@@ -62,6 +62,7 @@ struct ruby_panel {
 	struct backlight_device *bl_dev;
 	struct mutex lock;
 	bool prepared;
+	bool asleep;
 };
 
 static inline struct ruby_panel *to_ruby_panel(struct drm_panel *panel)
@@ -768,6 +769,7 @@ static int ruby_panel_unprepare(struct drm_panel *drm_panel)
 	mipi_dsi_msleep(&ctx, 10);
 	mipi_dsi_dcs_write_seq_multi(&ctx, MIPI_DCS_ENTER_SLEEP_MODE);
 	mipi_dsi_msleep(&ctx, 120);
+	panel->asleep = !ctx.accum_err;
 	mutex_unlock(&panel->lock);
 
 	ruby_panel_power_off(panel);
@@ -807,7 +809,13 @@ static int ruby_panel_prepare(struct drm_panel *drm_panel)
 	gpiod_set_value_cansleep(panel->reset_gpio, 1);
 	usleep_range(10000, 11000);
 	gpiod_set_value_cansleep(panel->reset_gpio, 0);
-	usleep_range(18000, 19000);
+
+	/*
+	 * A panel that was awake, as the bootloader leaves it, ignores all
+	 * commands for about 250 ms after a reset.
+	 */
+	msleep(panel->asleep ? 18 : 350);
+	panel->asleep = false;
 
 	mutex_lock(&panel->lock);
 	ret = panel->desc->init(panel, vrefresh);
