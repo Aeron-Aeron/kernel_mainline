@@ -481,6 +481,26 @@
 					#power-domain-cells = <0>;
 				};
 
+				power-domain@MT6877_POWER_DOMAIN_CAM {
+					reg = <MT6877_POWER_DOMAIN_CAM>;
+					clocks = <&topckgen CLK_TOP_CAM_SEL>,
+						 <&camsys CLK_CAM_M_LARB13>,
+						 <&camsys CLK_CAM_M_LARB14>,
+						 <&camsys CLK_CAM_M_CCU_GALS>,
+						 <&camsys CLK_CAM_M_CAM2MM_GALS>;
+					clock-names = "cam", "cam-0", "cam-1",
+						      "cam-2", "cam-3";
+					mediatek,infracfg = <&infracfg>;
+					#address-cells = <1>;
+					#size-cells = <0>;
+					#power-domain-cells = <1>;
+
+					power-domain@MT6877_POWER_DOMAIN_CSI {
+						reg = <MT6877_POWER_DOMAIN_CSI>;
+						#power-domain-cells = <0>;
+					};
+				};
+
 				mfg0: power-domain@MT6877_POWER_DOMAIN_MFG0 {
 					reg = <MT6877_POWER_DOMAIN_MFG0>;
 					clocks = <&topckgen CLK_TOP_MFG_INTERNAL2_SEL>,
@@ -969,6 +989,82 @@
 			status = "disabled";
 		};
 
+		camsys: clock-controller@1a000000 {
+			compatible = "mediatek,mt6877-camsys_main", "syscon";
+			reg = <0 0x1a000000 0 0x1000>;
+			#clock-cells = <1>;
+		};
+
+		larb13: larb@1a001000 {
+			compatible = "mediatek,mt6877-smi-larb",
+				     "mediatek,mt8192-smi-larb";
+			reg = <0 0x1a001000 0 0x1000>;
+			mediatek,larb-id = <13>;
+			mediatek,smi = <&smi_common>;
+			power-domains = <&spm MT6877_POWER_DOMAIN_CAM>;
+			clocks = <&camsys CLK_CAM_M_LARB13>,
+				 <&camsys CLK_CAM_M_LARB13>;
+			clock-names = "apb", "smi";
+			status = "disabled";
+		};
+
+		camera: camera@1a004000 {
+			compatible = "mediatek,mt6877-camera";
+			reg = <0 0x1a004000 0 0xa000>,
+			      <0 0x1a091000 0 0x1000>,
+			      <0 0x11c80000 0 0x10000>;
+			reg-names = "seninf", "camsv", "phy";
+			interrupts = <GIC_SPI 398 IRQ_TYPE_LEVEL_HIGH>;
+			power-domains = <&spm MT6877_POWER_DOMAIN_CAM>,
+					<&spm MT6877_POWER_DOMAIN_CSI>;
+			power-domain-names = "cam", "csi";
+			clocks = <&camsys CLK_CAM_M_CAM>,
+				 <&camsys CLK_CAM_M_CAMTG>,
+				 <&camsys CLK_CAM_M_SENINF>,
+				 <&camsys CLK_CAM_M_CAMSV0>,
+				 <&camsys CLK_CAM_M_LARB13>,
+				 <&camsys CLK_CAM_M_CAM2MM_GALS>,
+				 <&topckgen CLK_TOP_CAMTM_SEL>,
+				 <&topckgen CLK_TOP_SENINF_SEL>,
+				 <&topckgen CLK_TOP_SENINF1_SEL>,
+				 <&topckgen CLK_TOP_SENINF2_SEL>,
+				 <&topckgen CLK_TOP_SENINF3_SEL>;
+			clock-names = "cam", "camtg", "seninf", "camsv",
+				      "larb", "gals", "camtm", "csi0", "csi1",
+				      "csi2", "csi3";
+			assigned-clocks = <&topckgen CLK_TOP_SENINF_SEL>,
+					  <&topckgen CLK_TOP_SENINF1_SEL>,
+					  <&topckgen CLK_TOP_SENINF2_SEL>,
+					  <&topckgen CLK_TOP_SENINF3_SEL>;
+			assigned-clock-parents = <&topckgen CLK_TOP_UNIVPLL_D5>,
+						 <&topckgen CLK_TOP_UNIVPLL_D5>,
+						 <&topckgen CLK_TOP_UNIVPLL_D5>,
+						 <&topckgen CLK_TOP_UNIVPLL_D5>;
+			iommus = <&iommu0 M4U_PORT_L13_CAM_CAMSV2>;
+			status = "disabled";
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				csi0: port@0 {
+					reg = <0>;
+				};
+
+				csi1: port@1 {
+					reg = <1>;
+				};
+
+				csi2: port@2 {
+					reg = <2>;
+				};
+
+				csi3: port@3 {
+					reg = <3>;
+				};
+			};
+		};
+
 		ovl0: ovl@14005000 {
 			compatible = "mediatek,mt6877-disp-ovl",
 				     "mediatek,mt8192-disp-ovl";
@@ -1139,7 +1235,7 @@
 			reg = <0 0x14016000 0 0x1000>;
 			mediatek,larbs = <&larb0>, <&larb1>, <&larb2>,
 					 <&larb4>, <&larb7>, <&larb9>,
-					 <&larb11>;
+					 <&larb11>, <&larb13>;
 			interrupts = <GIC_SPI 316 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&mmsys CLK_MM_SMI_IOMMU>;
 			clock-names = "bclk";
