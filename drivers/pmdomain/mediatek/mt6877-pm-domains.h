@@ -7,6 +7,8 @@
 
 #include "mtk-pm-domains.h"
 
+#define MT6877_MD_PROT_STEP1_0_MASK	BIT(7)
+#define MT6877_MD_PROT_STEP2_0_MASK	(BIT(2) | BIT(16) | BIT(24))
 #define MT6877_CONN_PROT_STEP1_0_MASK	(BIT(13) | BIT(18))
 #define MT6877_CONN_PROT_STEP2_0_MASK	(BIT(14) | BIT(19))
 #define MT6877_AUDIO_PROT_STEP1_0_MASK	BIT(4)
@@ -150,6 +152,22 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6877_camera[] = {
 		.sram_pdn_ack_bits = BIT(12),
 		.pwr_sta_offs = 0x0ef8,
 		.pwr_sta2nd_offs = 0x0efc,
+	},
+	[MT6877_POWER_DOMAIN_MD] = {
+		.name = "md",
+		.sta_mask = BIT(0),
+		.ctl_offs = 0x0e00,
+		.bp_cfg = {
+			BUS_PROT_WR_IGN(INFRA, MT6877_MD_PROT_STEP1_0_MASK,
+					0x02a0, 0x02a4, 0x0228),
+			BUS_PROT_WR_IGN(INFRA, MT6877_MD_PROT_STEP2_0_MASK,
+					0x0b84, 0x0b88, 0x0b90),
+		},
+		.ext_buck_iso_offs = 0x0ee8,
+		.ext_buck_iso_mask = GENMASK(1, 0),
+		.pwr_sta_offs = 0x0ef0,
+		.pwr_sta2nd_offs = 0x0ef4,
+		.caps = MTK_SCPD_MODEM_PWRSEQ | MTK_SCPD_EXT_BUCK_ISO,
 	},
 };
 
