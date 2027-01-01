@@ -7,6 +7,7 @@
  */
 
 #include <linux/module.h>
+#include <linux/of_platform.h>
 #include <linux/pm_runtime.h>
 #include <linux/platform_device.h>
 #include <linux/kernel.h>
@@ -19,6 +20,34 @@
 #include "mt6877-afe-clk.h"
 #include "mt6877-afe-gpio.h"
 #include "../../codecs/mt6359.h"
+#include "../../codecs/mt6359-accdet.h"
+
+struct mt6877_mt6359_priv {
+	struct snd_soc_component *accdet;
+	struct snd_soc_jack jack;
+};
+
+static struct snd_soc_jack_pin mt6877_jack_pins[] = {
+	{
+		.pin = "Headphone",
+		.mask = SND_JACK_HEADPHONE,
+	},
+	{
+		.pin = "Headset Mic",
+		.mask = SND_JACK_MICROPHONE,
+	},
+};
+
+static const struct snd_soc_dapm_widget mt6877_mt6359_widgets[] = {
+	SND_SOC_DAPM_HP("Headphone", NULL),
+	SND_SOC_DAPM_MIC("Headset Mic", NULL),
+};
+
+static const struct snd_soc_dapm_route mt6877_mt6359_routes[] = {
+	{ "Headphone", NULL, "Headphone L" },
+	{ "Headphone", NULL, "Headphone R" },
+	{ "AIN1", NULL, "Headset Mic" },
+};
 
 static int mt6877_mt6359_mtkaif_calibration(struct snd_soc_pcm_runtime *rtd)
 {
@@ -189,6 +218,26 @@ static int mt6877_mt6359_mtkaif_calibration(struct snd_soc_pcm_runtime *rtd)
 	return 0;
 }
 
+static int mt6877_mt6359_jack_init(struct snd_soc_pcm_runtime *rtd)
+{
+	struct mt6877_mt6359_priv *priv = snd_soc_card_get_drvdata(rtd->card);
+	int ret;
+
+	if (!priv->accdet)
+		return 0;
+
+	ret = snd_soc_card_jack_new_pins(rtd->card, "Headset Jack",
+					 SND_JACK_HEADSET | SND_JACK_BTN_0 |
+					 SND_JACK_BTN_1 | SND_JACK_BTN_2 |
+					 SND_JACK_BTN_3,
+					 &priv->jack, mt6877_jack_pins,
+					 ARRAY_SIZE(mt6877_jack_pins));
+	if (ret)
+		return ret;
+
+	return mt6359_accdet_enable_jack_detect(priv->accdet, &priv->jack);
+}
+
 static int mt6877_mt6359_init(struct snd_soc_pcm_runtime *rtd)
 {
 	struct snd_soc_component *component =
@@ -206,9 +255,7 @@ static int mt6877_mt6359_init(struct snd_soc_pcm_runtime *rtd)
 	if (afe_priv->mtkaif_protocol == MTKAIF_PROTOCOL_2_CLK_P2)
 		mt6877_mt6359_mtkaif_calibration(rtd);
 
-	/* disable ext amp connection */
-
-	return 0;
+	return mt6877_mt6359_jack_init(rtd);
 }
 
 static int mt6877_i2s_hw_params_fixup(struct snd_soc_pcm_runtime *rtd,
@@ -925,16 +972,50 @@ static struct snd_soc_card mt6877_mt6359_soc_card = {
 	.owner = THIS_MODULE,
 	.dai_link = mt6877_mt6359_dai_links,
 	.num_links = ARRAY_SIZE(mt6877_mt6359_dai_links),
+	.dapm_widgets = mt6877_mt6359_widgets,
+	.num_dapm_widgets = ARRAY_SIZE(mt6877_mt6359_widgets),
+	.dapm_routes = mt6877_mt6359_routes,
+	.num_dapm_routes = ARRAY_SIZE(mt6877_mt6359_routes),
 };
+
+static int mt6877_mt6359_get_accdet(struct device *dev,
+				    struct mt6877_mt6359_priv *priv)
+{
+	struct platform_device *pdev;
+	struct device_node *node;
+
+	node = of_parse_phandle(dev->of_node, "mediatek,accdet", 0);
+	if (!node)
+		return 0;
+
+	pdev = of_find_device_by_node(node);
+	of_node_put(node);
+	if (!pdev)
+		return -EPROBE_DEFER;
+
+	priv->accdet = snd_soc_lookup_component(&pdev->dev, NULL);
+	put_device(&pdev->dev);
+
+	return priv->accdet ? 0 : -EPROBE_DEFER;
+}
 
 static int mt6877_mt6359_dev_probe(struct platform_device *pdev)
 {
 	struct snd_soc_card *card = &mt6877_mt6359_soc_card;
 	struct device_node *platform_node, *codec_node, *dsp_node, *speaker_node;
 	int ret, i;
+	struct mt6877_mt6359_priv *priv;
 	const char *name;
 
-	dev_dbg(&pdev->dev, "%s(), ++\n", __func__);
+	priv = devm_kzalloc(&pdev->dev, sizeof(*priv), GFP_KERNEL);
+	if (!priv)
+		return -ENOMEM;
+
+	ret = mt6877_mt6359_get_accdet(&pdev->dev, priv);
+	if (ret)
+		return dev_err_probe(&pdev->dev, ret, "no headset detection\n");
+
+	snd_soc_card_set_drvdata(card, priv);
 
 	dev_dbg(&pdev->dev, "%s(), update platform dai\n", __func__);
 
