@@ -258,6 +258,7 @@ struct mt6877_cam {
 	struct mt6877_cam_buf *next;	/* address is set */
 	u32 sequence;
 	u32 errors;
+	bool bad;			/* the picture that comes in now */
 };
 
 /* The ten bits of a pixel are bits 13 to 4 of a 16-bit word in memory */
@@ -714,8 +715,9 @@ static irqreturn_t mt6877_camsv_irq(int irq, void *data)
 
 	if (status & CAMSV_INT_ERR) {
 		cam->errors++;
-		dev_warn_ratelimited(cam->dev, "error in a picture: %#x\n",
-				     status);
+		cam->bad = true;
+		dev_dbg_ratelimited(cam->dev, "error in a picture: %#x\n",
+				    status);
 	}
 
 	guard(spinlock)(&cam->buf_lock);
@@ -727,8 +729,11 @@ static irqreturn_t mt6877_camsv_irq(int irq, void *data)
 			done->vb.sequence = cam->sequence;
 			done->vb.field = V4L2_FIELD_NONE;
 			done->vb.vb2_buf.timestamp = ktime_get_ns();
-			vb2_buffer_done(&done->vb.vb2_buf, VB2_BUF_STATE_DONE);
+			vb2_buffer_done(&done->vb.vb2_buf,
+					cam->bad ? VB2_BUF_STATE_ERROR :
+						   VB2_BUF_STATE_DONE);
 		}
+		cam->bad = false;
 		cam->cur = NULL;
 		cam->sequence++;
 	}
