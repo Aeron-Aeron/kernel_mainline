@@ -492,6 +492,17 @@
 	status = "okay";
 };
 
+&mt6359_accdet {
+	mediatek,mic-vol = <8>;
+	mediatek,mic-mode = <2>;
+	mediatek,plugout-debounce = <1>;
+	mediatek,pwm-deb-setting = <0x500 0x500 1 0x1f0
+				    0x800 0x6000 0x20 0x44
+				    0x4 0x1 0x5 0x3 0x3 0x5 0xe>;
+	mediatek,key-mode = <0>;
+	mediatek,three-key-thr = <0 80 220 400>;
+};
+
 &pmic {
 	interrupts-extended = <&pio 122 IRQ_TYPE_LEVEL_HIGH>;
 
@@ -944,6 +955,7 @@
 		compatible = "mediatek,mt6877-mt6359-sound";
 		mediatek,platform = <&afe>;
 		mediatek,audio-codec = <&mt6359codec>;
+		mediatek,accdet = <&mt6359_accdet>;
 		status = "okay";
 
 		speaker-codecs {
