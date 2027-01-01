@@ -486,11 +486,16 @@
 				power-domain@MT6877_POWER_DOMAIN_CAM {
 					reg = <MT6877_POWER_DOMAIN_CAM>;
 					clocks = <&topckgen CLK_TOP_CAM_SEL>,
+						 <&mmsys CLK_MM_SMI_COMMON>,
+						 <&mmsys CLK_MM_SMI_INFRA>,
+						 <&mmsys CLK_MM_SMI_GALS>,
+						 <&mmsys CLK_MM_SMI_IOMMU>,
 						 <&camsys CLK_CAM_M_LARB13>,
 						 <&camsys CLK_CAM_M_LARB14>,
 						 <&camsys CLK_CAM_M_CCU_GALS>,
 						 <&camsys CLK_CAM_M_CAM2MM_GALS>;
-					clock-names = "cam", "cam-0", "cam-1",
+					clock-names = "cam", "smi", "infra", "gals",
+						      "iommu", "cam-0", "cam-1",
 						      "cam-2", "cam-3";
 					mediatek,infracfg = <&infracfg>;
 					#address-cells = <1>;
