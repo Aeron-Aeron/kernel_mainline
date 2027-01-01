@@ -157,7 +157,7 @@
 			alloc-ranges = <0x00 0x40000000 0x00 0x80000000>;
 		};
 
-		gps-reserve-memory {
+		gps_mem: gps-reserve-memory {
 			compatible = "mediatek,gps-reserve-memory";
 			no-map;
 			size = <0x00 0x100000>;
@@ -869,6 +869,11 @@
 	mediatek,eye-term = <3>;
 	mediatek,pre-emphasis = <2>;
 	mediatek,discth = <13>;
+};
+
+&gps {
+	memory-region = <&gps_mem>;
+	status = "okay";
 };
 
 &i2c0 {
