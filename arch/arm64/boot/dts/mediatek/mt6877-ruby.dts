@@ -8,6 +8,7 @@
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/leds/common.h>
 #include <dt-bindings/pinctrl/mt6877-pinfunc.h>
 #include <dt-bindings/spmi/spmi.h>
 #include <dt-bindings/usb/pd.h>
@@ -427,6 +428,31 @@
 		charger {
 			compatible = "mediatek,mt6360-chg";
 			richtek,vinovp-microvolt = <6500000>;
+		};
+
+		led-controller {
+			compatible = "mediatek,mt6360-led";
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			led@4 {
+				reg = <4>;
+				function = LED_FUNCTION_FLASH;
+				color = <LED_COLOR_ID_WHITE>;
+				led-max-microamp = <150000>;
+				flash-max-microamp = <500000>;
+				flash-max-timeout-us = <400000>;
+			};
+
+			led@5 {
+				reg = <5>;
+				function = LED_FUNCTION_FLASH;
+				function-enumerator = <2>;
+				color = <LED_COLOR_ID_WHITE>;
+				led-max-microamp = <150000>;
+				flash-max-microamp = <500000>;
+				flash-max-timeout-us = <400000>;
+			};
 		};
 
 		regulator {
