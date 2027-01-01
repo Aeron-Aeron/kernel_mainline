@@ -38,6 +38,16 @@
 		enable-active-high;
 	};
 
+	/* Of the front and the wide camera */
+	vcama2: regulator-vcama2 {
+		compatible = "regulator-fixed";
+		regulator-name = "vcama2";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		gpio = <&pio 169 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
 	panel_vddi: regulator-panel-vddi {
 		compatible = "regulator-fixed";
 		regulator-name = "panel-vddi";
@@ -459,6 +469,59 @@
 		};
 	};
 
+	i2c2_pins: i2c2-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO143__FUNC_SCL2>,
+				 <PINMUX_GPIO144__FUNC_SDA2>;
+			bias-pull-up;
+		};
+	};
+
+	i2c4_pins: i2c4-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO145__FUNC_SCL4>,
+				 <PINMUX_GPIO146__FUNC_SDA4>;
+			bias-pull-up;
+		};
+	};
+
+	camera_front_pins: camera-front-pins {
+		pins-mclk {
+			pinmux = <PINMUX_GPIO149__FUNC_CMMCLK0>;
+			drive-strength = <3>;
+		};
+
+		pins-power {
+			pinmux = <PINMUX_GPIO155__FUNC_GPIO155>;
+			bias-disable;
+		};
+	};
+
+	camera_macro_pins: camera-macro-pins {
+		pins-mclk {
+			pinmux = <PINMUX_GPIO150__FUNC_CMMCLK1>;
+			drive-strength = <2>;
+		};
+
+		pins-power {
+			pinmux = <PINMUX_GPIO157__FUNC_GPIO157>;
+			bias-disable;
+		};
+	};
+
+	camera_wide_pins: camera-wide-pins {
+		pins-mclk {
+			pinmux = <PINMUX_GPIO152__FUNC_CMMCLK3>;
+			drive-strength = <2>;
+		};
+
+		pins-power {
+			pinmux = <PINMUX_GPIO30__FUNC_GPIO30>,
+				 <PINMUX_GPIO158__FUNC_GPIO158>;
+			bias-disable;
+		};
+	};
+
 	camera_pins: camera-pins {
 		pins-mclk {
 			pinmux = <PINMUX_GPIO151__FUNC_CMMCLK2>;
@@ -532,6 +595,95 @@
 	memory-region = <&wifi_mem>;
 	emi-size = <0xf20000>;
 	status = "okay";
+};
+
+&i2c2 {
+	clock-frequency = <400000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c2_pins>;
+	status = "okay";
+
+	camera@10 {
+		compatible = "ovti,ov16a1q";
+		reg = <0x10>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&camera_front_pins>;
+		clocks = <&topckgen CLK_TOP_CAMTG_SEL>;
+		assigned-clocks = <&topckgen CLK_TOP_CAMTG_SEL>;
+		assigned-clock-parents = <&topckgen CLK_TOP_UNIVPLL_192M_D8>;
+		avdd-supply = <&vcama2>;
+		dvdd-supply = <&vcamd2>;
+		dovdd-supply = <&mt6359_vcamio_ldo_reg>;
+		reset-gpios = <&pio 155 GPIO_ACTIVE_LOW>;
+		rotation = <270>;
+		orientation = <0>;
+
+		port {
+			ov16a1q_out: endpoint {
+				remote-endpoint = <&csi_front>;
+				bus-type = <4>;
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <378000000>;
+			};
+		};
+	};
+
+	camera@2d {
+		compatible = "samsung,s5k4h7";
+		reg = <0x2d>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&camera_wide_pins>;
+		clocks = <&topckgen CLK_TOP_CAMTG4_SEL>;
+		assigned-clocks = <&topckgen CLK_TOP_CAMTG4_SEL>;
+		assigned-clock-parents = <&topckgen CLK_TOP_UNIVPLL_192M_D8>;
+		avdd-supply = <&vcama2>;
+		dvdd-supply = <&vcamd1>;
+		dovdd-supply = <&mt6359_vcamio_ldo_reg>;
+		powerdown-gpios = <&pio 158 GPIO_ACTIVE_LOW>;
+		reset-gpios = <&pio 30 GPIO_ACTIVE_LOW>;
+		rotation = <90>;
+		orientation = <1>;
+
+		port {
+			s5k4h7_out: endpoint {
+				remote-endpoint = <&csi_wide>;
+				bus-type = <4>;
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <336000000>;
+			};
+		};
+	};
+};
+
+&i2c4 {
+	clock-frequency = <400000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c4_pins>;
+	status = "okay";
+
+	camera@3c {
+		compatible = "ovti,ov02b10";
+		reg = <0x3c>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&camera_macro_pins>;
+		clocks = <&topckgen CLK_TOP_CAMTG2_SEL>;
+		assigned-clocks = <&topckgen CLK_TOP_CAMTG2_SEL>;
+		assigned-clock-parents = <&topckgen CLK_TOP_UNIVPLL_192M_D8>;
+		avdd-supply = <&vcama3>;
+		dovdd-supply = <&vcamio3>;
+		reset-gpios = <&pio 157 GPIO_ACTIVE_LOW>;
+		rotation = <90>;
+		orientation = <1>;
+
+		port {
+			ov02b10_out: endpoint {
+				remote-endpoint = <&csi_macro>;
+				bus-type = <4>;
+				data-lanes = <1>;
+				link-frequencies = /bits/ 64 <330000000>;
+			};
+		};
+	};
 };
 
 &i2c5 {
@@ -887,10 +1039,38 @@
 		reg = <0x2f>;
 
 		regulators {
+			vcamd1: ldo1 {
+				regulator-name = "vcamd1";
+				regulator-min-microvolt = <1200000>;
+				regulator-max-microvolt = <1200000>;
+				regulator-active-discharge = <1>;
+			};
+
+			vcamd2: ldo2 {
+				regulator-name = "vcamd2";
+				regulator-min-microvolt = <1200000>;
+				regulator-max-microvolt = <1200000>;
+				regulator-active-discharge = <1>;
+			};
+
 			vcama: ldo3 {
 				regulator-name = "vcama";
 				regulator-min-microvolt = <2800000>;
 				regulator-max-microvolt = <2800000>;
+				regulator-active-discharge = <1>;
+			};
+
+			vcama3: ldo4 {
+				regulator-name = "vcama3";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+				regulator-active-discharge = <1>;
+			};
+
+			vcamio3: ldo5 {
+				regulator-name = "vcamio3";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
 				regulator-active-discharge = <1>;
 			};
 
@@ -1011,11 +1191,35 @@
 	status = "okay";
 };
 
+&csi0 {
+	csi_front: endpoint {
+		remote-endpoint = <&ov16a1q_out>;
+		bus-type = <4>;
+		data-lanes = <1 2 3 4>;
+	};
+};
+
+&csi1 {
+	csi_wide: endpoint {
+		remote-endpoint = <&s5k4h7_out>;
+		bus-type = <4>;
+		data-lanes = <1 2 3 4>;
+	};
+};
+
 &csi2 {
 	csi_main: endpoint {
 		remote-endpoint = <&imx766_out>;
 		bus-type = <1>;
 		data-lanes = <1 2 3>;
+	};
+};
+
+&csi3 {
+	csi_macro: endpoint {
+		remote-endpoint = <&ov02b10_out>;
+		bus-type = <4>;
+		data-lanes = <1>;
 	};
 };
 
