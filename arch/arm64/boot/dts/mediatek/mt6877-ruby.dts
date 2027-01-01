@@ -393,6 +393,27 @@
 		};
 	};
 
+	i2c0_pins: i2c0-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO64__FUNC_SCL0>,
+				 <PINMUX_GPIO65__FUNC_SDA0>;
+			bias-pull-up;
+		};
+	};
+
+	vibrator_pins: vibrator-pins {
+		pins-irq {
+			pinmux = <PINMUX_GPIO117__FUNC_GPIO117>;
+			input-enable;
+			bias-pull-up;
+		};
+
+		pins-reset {
+			pinmux = <PINMUX_GPIO139__FUNC_GPIO139>;
+			output-low;
+		};
+	};
+
 	i2c7_pins: i2c7-pins {
 		pins-bus {
 			pinmux = <PINMUX_GPIO134__FUNC_SCL7>,
@@ -792,6 +813,23 @@
 	mediatek,eye-term = <3>;
 	mediatek,pre-emphasis = <2>;
 	mediatek,discth = <13>;
+};
+
+&i2c0 {
+	clock-frequency = <400000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c0_pins>;
+	status = "okay";
+
+	vibrator@5a {
+		compatible = "awinic,aw86927";
+		reg = <0x5a>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&vibrator_pins>;
+		interrupts-extended = <&pio 117 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&pio 139 GPIO_ACTIVE_LOW>;
+		awinic,resonant-freq-hz = <170>;
+	};
 };
 
 &i2c7 {
