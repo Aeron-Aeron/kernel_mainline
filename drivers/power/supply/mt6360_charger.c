@@ -667,6 +667,11 @@ static void mt6360_handle_chrdet_ext_evt(struct mt6360_chg_info *mci)
 	}
 	mci->pwr_rdy = pwr_rdy;
 	dev_dbg(mci->dev, "Received vbus interrupt, pwr_rdy = %d\n", pwr_rdy);
+	/* Somebody has to watch the battery while it charges */
+	if (pwr_rdy)
+		pm_stay_awake(mci->dev);
+	else
+		pm_relax(mci->dev);
 	if (!pwr_rdy) {
 		mci->psy_usb_type = POWER_SUPPLY_USB_TYPE_UNKNOWN;
 		power_supply_changed(mci->psy);
@@ -793,6 +798,10 @@ static int mt6360_charger_probe(struct platform_device *pdev)
 	ret = devm_work_autocancel(&pdev->dev, &mci->chrdet_work, mt6360_chrdet_work);
 	if (ret)
 		return dev_err_probe(&pdev->dev, ret, "Failed to set delayed work\n");
+
+	ret = devm_device_init_wakeup(&pdev->dev);
+	if (ret)
+		return dev_err_probe(&pdev->dev, ret, "Failed to init wakeup\n");
 
 	ret = device_property_read_u32(&pdev->dev, "richtek,vinovp-microvolt", &mci->vinovp);
 	if (ret)
