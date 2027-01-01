@@ -450,18 +450,7 @@ static int ruby_panel_v3_init(struct ruby_panel *panel, unsigned int vrefresh)
 
 /* Panel V1 modes (Visionox / CSOT Panel 42) */
 static const struct drm_display_mode ruby_v1_modes[] = {
-	{ /* 60Hz (preferred, matches Little Kernel handoff) */
-		.clock = 328029,
-		.hdisplay = 1080,
-		.hsync_start = 1080 + 20,
-		.hsync_end = 1080 + 20 + 8,
-		.htotal = 1080 + 20 + 8 + 16,
-		.vdisplay = 2400,
-		.vsync_start = 2400 + 2452,
-		.vsync_end = 2400 + 2452 + 4,
-		.vtotal = 2400 + 2452 + 4 + 8,
-	},
-	{ /* 120Hz */
+	{ /* 120Hz (preferred) */
 		.clock = 328029,
 		.hdisplay = 1080,
 		.hsync_start = 1080 + 20,
@@ -471,6 +460,17 @@ static const struct drm_display_mode ruby_v1_modes[] = {
 		.vsync_start = 2400 + 20,
 		.vsync_end = 2400 + 20 + 4,
 		.vtotal = 2400 + 20 + 4 + 8,
+	},
+	{ /* 60Hz */
+		.clock = 328029,
+		.hdisplay = 1080,
+		.hsync_start = 1080 + 20,
+		.hsync_end = 1080 + 20 + 8,
+		.htotal = 1080 + 20 + 8 + 16,
+		.vdisplay = 2400,
+		.vsync_start = 2400 + 2452,
+		.vsync_end = 2400 + 2452 + 4,
+		.vtotal = 2400 + 2452 + 4 + 8,
 	},
 };
 
