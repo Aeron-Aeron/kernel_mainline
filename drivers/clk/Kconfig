@@ -470,6 +470,13 @@ config COMMON_CLK_BD718XX
 	  This driver supports ROHM BD71837, BD71847, BD71850, BD71815,
 	  BD71828, and BD72720 PMICs clock gates.
 
+config COMMON_CLK_MT6359
+	tristate "Clock driver for MediaTek MT6359 PMIC"
+	depends on MFD_MT6397
+	help
+	  This driver switches the 26 MHz output that the MediaTek MT6359 PMIC
+	  has for an NFC chip.
+
 config COMMON_CLK_FIXED_MMIO
 	bool "Clock driver for Memory Mapped Fixed values"
 	depends on COMMON_CLK && OF
