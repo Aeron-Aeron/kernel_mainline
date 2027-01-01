@@ -1943,6 +1943,9 @@ int p2pDoIOCTL(struct net_device *prDev, struct ifreq *prIfReq, int i4Cmd)
 int p2pDoPrivIOCTL(struct net_device *prDev, struct ifreq *prIfReq,
 		void __user *prData, int i4Cmd)
 {
+	if (!capable(CAP_NET_ADMIN))
+		return -EPERM;
+
 	return p2pDoIOCTL(prDev, prIfReq, i4Cmd);
 }
 #endif
