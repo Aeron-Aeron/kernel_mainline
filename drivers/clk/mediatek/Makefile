@@ -182,4 +182,5 @@ obj-$(CONFIG_COMMON_CLK_MT6877_VDECSYS) += clk-mt6877-vdec.o
 obj-$(CONFIG_COMMON_CLK_MT6877_VENCSYS) += clk-mt6877-venc.o
 obj-$(CONFIG_COMMON_CLK_MT6877_MDPSYS) += clk-mt6877-mdp.o
 obj-$(CONFIG_COMMON_CLK_MT6877_IMP_IIC_WRAP) += clk-mt6877-imp_iic_wrap.o
+obj-$(CONFIG_COMMON_CLK_MT6877_CAMSYS) += clk-mt6877-cam.o
 obj-$(CONFIG_COMMON_CLK_MT6877_MFG) += clk-mt6877-mfg.o

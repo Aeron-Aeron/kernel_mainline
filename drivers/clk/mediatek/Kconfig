@@ -1215,6 +1215,13 @@ config COMMON_CLK_MT6877_IMP_IIC_WRAP
 	help
 	  This driver supports MediaTek MT6877 imp_iic_wrap clocks.
 
+config COMMON_CLK_MT6877_CAMSYS
+	tristate "Clock driver for MediaTek MT6877 camsys"
+	depends on COMMON_CLK_MT6877
+	default COMMON_CLK_MT6877
+	help
+	  This driver supports MediaTek MT6877 camsys clocks.
+
 config COMMON_CLK_MT6877_MFG
 	tristate "Clock driver for MediaTek MT6877 gpu_pll_ctrl and mfgcfg"
 	depends on COMMON_CLK_MT6877
