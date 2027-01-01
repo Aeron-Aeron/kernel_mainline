@@ -27,6 +27,11 @@ properties:
   interrupts:
     maxItems: 1
 
+  awinic,resonant-freq-hz:
+    description: Frequency at which the motor moves best.
+    minimum: 100
+    maximum: 400
+
 required:
   - compatible
   - reg

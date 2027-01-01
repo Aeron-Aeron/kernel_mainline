@@ -10,10 +10,12 @@
 #include <linux/bitfield.h>
 #include <linux/bits.h>
 #include <linux/delay.h>
+#include <linux/fixp-arith.h>
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
 #include <linux/input.h>
 #include <linux/module.h>
+#include <linux/property.h>
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
 #include <linux/types.h>
@@ -175,6 +177,10 @@
 #define AW86927_BASEADDRH_VAL			0x08
 #define AW86927_BASEADDRL_VAL			0x00
 
+#define AW86927_SAMPLE_RATE			24000
+#define AW86927_WAVE_LEVEL			85
+#define AW86927_WAVE_MAX			240
+
 enum aw86927_work_mode {
 	AW86927_STANDBY_MODE,
 	AW86927_RAM_MODE,
@@ -226,14 +232,29 @@ struct aw86927_sram_waveform_header {
 	__be16 end_address;
 } __packed;
 
-static const struct aw86927_sram_waveform_header sram_waveform_header = {
-	.version = 0x01,
-	.start_address = cpu_to_be16(AW86927_RAM_BASE_ADDR +
-			sizeof(struct aw86927_sram_waveform_header)),
-	.end_address = cpu_to_be16(AW86927_RAM_BASE_ADDR +
-			sizeof(struct aw86927_sram_waveform_header) +
-			ARRAY_SIZE(aw86927_waveform) - 1),
-};
+/*
+ * One period of a sine wave. The motor only moves well at its own frequency,
+ * so follow the device tree if it says which one that is.
+ */
+static int aw86927_get_waveform(struct aw86927_data *haptics, u8 *wave)
+{
+	unsigned int i, len;
+	u32 freq;
+
+	if (device_property_read_u32(haptics->dev, "awinic,resonant-freq-hz", &freq)) {
+		memcpy(wave, aw86927_waveform, sizeof(aw86927_waveform));
+		return sizeof(aw86927_waveform);
+	}
+
+	if (freq < AW86927_SAMPLE_RATE / AW86927_WAVE_MAX || freq > 400)
+		return -EINVAL;
+
+	len = DIV_ROUND_CLOSEST(AW86927_SAMPLE_RATE, freq);
+	for (i = 0; i < len; i++)
+		wave[i] = fixp_sin16(i * 360 / len) * AW86927_WAVE_LEVEL / S16_MAX;
+
+	return len;
+}
 
 static int aw86927_wait_enter_standby(struct aw86927_data *haptics)
 {
@@ -612,7 +633,17 @@ static int aw86927_haptic_init(struct aw86927_data *haptics)
 
 static int aw86927_ram_init(struct aw86927_data *haptics)
 {
-	int err;
+	struct aw86927_sram_waveform_header header;
+	u8 wave[AW86927_WAVE_MAX];
+	int err, len;
+
+	len = aw86927_get_waveform(haptics, wave);
+	if (len < 0)
+		return len;
+
+	header.version = 0x01;
+	header.start_address = cpu_to_be16(AW86927_RAM_BASE_ADDR + sizeof(header));
+	header.end_address = cpu_to_be16(AW86927_RAM_BASE_ADDR + sizeof(header) + len - 1);
 
 	err = aw86927_wait_enter_standby(haptics);
 	if (err)
@@ -652,13 +683,13 @@ static int aw86927_ram_init(struct aw86927_data *haptics)
 
 	/* Write waveform header to SRAM */
 	err = regmap_noinc_write(haptics->regmap, AW86927_RAMDATA_REG,
-				 &sram_waveform_header, sizeof(sram_waveform_header));
+				 &header, sizeof(header));
 	if (err)
 		return err;
 
 	/* Write waveform to SRAM */
 	err = regmap_noinc_write(haptics->regmap, AW86927_RAMDATA_REG,
-				 aw86927_waveform, ARRAY_SIZE(aw86927_waveform));
+				 wave, len);
 	if (err)
 		return err;
 
