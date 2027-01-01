@@ -62,7 +62,7 @@ enum gps_dl_log_reg_rw_ctrl_enum {
 	GPS_DL_REG_RW_MAX = 32
 };
 
-#define GPS_DL_LOG_DEF_SETTING_LEVEL   GPS_DL_LOG_LEVEL_INFO
+#define GPS_DL_LOG_DEF_SETTING_LEVEL   GPS_DL_LOG_LEVEL_ERR
 #define GPS_DL_LOG_DEF_SETTING_MODULES (             \
 		(1UL << GPS_DL_LOG_MOD_DEFAULT)    | \
 		(1UL << GPS_DL_LOG_MOD_OPEN_CLOSE) | \
