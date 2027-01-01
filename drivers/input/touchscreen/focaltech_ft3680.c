@@ -3,8 +3,8 @@
  * FocalTech FT3680 SPI touchscreen driver
  *
  * The SPI framing and touch report layout are based on FocalTech's FT3680
- * Android driver. Firmware update and vendor-specific gesture/debug features
- * are intentionally not included here.
+ * Android driver. Firmware update and vendor-specific debug features are
+ * intentionally not included here.
  */
 
 #include <linux/delay.h>
@@ -16,6 +16,8 @@
 #include <linux/input/touchscreen.h>
 #include <linux/interrupt.h>
 #include <linux/module.h>
+#include <linux/pm.h>
+#include <linux/pm_wakeup.h>
 #include <linux/regulator/consumer.h>
 #include <linux/slab.h>
 #include <linux/spi/spi.h>
@@ -41,13 +43,19 @@
 #define FT3680_REG_CHIP_ID_H		0xa3
 #define FT3680_REG_POWER_MODE		0xa5
 #define FT3680_REG_CHIP_ID_L		0x9f
+#define FT3680_REG_GESTURE_TYPES	0xcf
+#define FT3680_REG_GESTURE_MODE		0xd0
+#define FT3680_REG_GESTURE_ID		0xd3
 #define FT3680_CHIP_ID_H		0x56
 #define FT3680_CHIP_ID_L		0x62
 #define FT3680_PALM_MODE_ON		0x05
 #define FT3680_POWER_MODE_SLEEP		0x03
+#define FT3680_GESTURE_TYPE_DOUBLE_TAP	BIT(0)
+#define FT3680_GESTURE_DOUBLE_TAP	0x24
 
 #define FT3680_WAKE_TIMEOUT_MS		500
 #define FT3680_PROXIMITY_IDLE_MS	3000
+#define FT3680_GESTURE_WAKE_MS		1000
 
 #define FT3680_CMD_START		0x55
 #define FT3680_CMD_READ_BOOT_ID		0x90
@@ -80,6 +88,10 @@ struct ft3680 {
 	struct delayed_work proximity_idle_work;
 	bool screen_on;
 	bool asleep;
+	bool gestures;
+	bool gesture_pending;
+	bool suspended;
+	bool irq_wake;
 	bool proximity_on;
 	bool near;
 	u16 active_slots;
@@ -464,6 +476,54 @@ static int ft3680_wake(struct ft3680 *ts)
 	return -ETIMEDOUT;
 }
 
+/* The controller sleeps on its own and only wakes up for a double tap */
+static int ft3680_enable_gestures(struct ft3680 *ts)
+{
+	static const u8 masks[] = { 0xd1, 0xd2, 0xd5, 0xd6, 0xd7, 0xd8 };
+	int error, i;
+	u8 mode;
+
+	for (i = 0; i < ARRAY_SIZE(masks); i++) {
+		error = ft3680_write_reg(ts, masks[i], 0xff);
+		if (error)
+			return error;
+	}
+
+	error = ft3680_write_reg(ts, FT3680_REG_GESTURE_TYPES,
+				 FT3680_GESTURE_TYPE_DOUBLE_TAP);
+	if (error)
+		return error;
+
+	error = ft3680_write_reg(ts, FT3680_REG_GESTURE_MODE, 1);
+	if (error)
+		return error;
+
+	usleep_range(1000, 1100);
+	error = ft3680_read_reg(ts, FT3680_REG_GESTURE_MODE, &mode);
+	if (error)
+		return error;
+
+	return mode == 1 ? 0 : -EIO;
+}
+
+static void ft3680_report_gesture(struct ft3680 *ts)
+{
+	u8 id;
+
+	if (ft3680_read_reg(ts, FT3680_REG_GESTURE_ID, &id))
+		return;
+
+	dev_dbg(&ts->spi->dev, "gesture %02x\n", id);
+	if (id != FT3680_GESTURE_DOUBLE_TAP)
+		return;
+
+	pm_wakeup_event(&ts->spi->dev, FT3680_GESTURE_WAKE_MS);
+	input_report_key(ts->input, KEY_WAKEUP, 1);
+	input_sync(ts->input);
+	input_report_key(ts->input, KEY_WAKEUP, 0);
+	input_sync(ts->input);
+}
+
 /* The controller runs while the screen is on or somebody asks for proximity */
 static int ft3680_update_power(struct ft3680 *ts)
 {
@@ -476,6 +536,10 @@ static int ft3680_update_power(struct ft3680 *ts)
 		return 0;
 
 	if (awake) {
+		if (ts->gestures) {
+			disable_irq(ts->spi->irq);
+			WRITE_ONCE(ts->gestures, false);
+		}
 		error = ft3680_wake(ts);
 		if (error)
 			dev_err(&ts->spi->dev, "failed to wake up: %d\n", error);
@@ -484,6 +548,16 @@ static int ft3680_update_power(struct ft3680 *ts)
 	} else {
 		disable_irq(ts->spi->irq);
 		ts->asleep = true;
+		if (device_may_wakeup(&ts->spi->dev)) {
+			error = ft3680_enable_gestures(ts);
+			if (!error) {
+				WRITE_ONCE(ts->gestures, true);
+				enable_irq(ts->spi->irq);
+				return 0;
+			}
+			dev_err(&ts->spi->dev,
+				"failed to enable gestures: %d\n", error);
+		}
 		error = ft3680_write_reg(ts, FT3680_REG_POWER_MODE,
 					 FT3680_POWER_MODE_SLEEP);
 		if (error)
@@ -636,6 +710,15 @@ static irqreturn_t ft3680_irq_thread(int irq, void *data)
 	unsigned int i;
 	int error;
 
+	if (READ_ONCE(ts->gestures)) {
+		/* The SPI controller may still be suspended */
+		if (READ_ONCE(ts->suspended))
+			WRITE_ONCE(ts->gesture_pending, true);
+		else
+			ft3680_report_gesture(ts);
+		return IRQ_HANDLED;
+	}
+
 	mutex_lock(&ts->lock);
 	error = ft3680_read(ts, FT3680_REG_TOUCH_DATA, buf, sizeof(buf));
 	mutex_unlock(&ts->lock);
@@ -717,6 +800,37 @@ static irqreturn_t ft3680_irq_thread(int irq, void *data)
 
 	return IRQ_HANDLED;
 }
+
+static int ft3680_suspend(struct device *dev)
+{
+	struct ft3680 *ts = dev_get_drvdata(dev);
+
+	WRITE_ONCE(ts->suspended, true);
+	synchronize_irq(ts->spi->irq);
+	if (READ_ONCE(ts->gestures))
+		ts->irq_wake = !enable_irq_wake(ts->spi->irq);
+
+	return 0;
+}
+
+static int ft3680_resume(struct device *dev)
+{
+	struct ft3680 *ts = dev_get_drvdata(dev);
+
+	if (ts->irq_wake)
+		disable_irq_wake(ts->spi->irq);
+	ts->irq_wake = false;
+
+	WRITE_ONCE(ts->suspended, false);
+	synchronize_irq(ts->spi->irq);
+	if (ts->gesture_pending)
+		ft3680_report_gesture(ts);
+	ts->gesture_pending = false;
+
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(ft3680_pm_ops, ft3680_suspend, ft3680_resume);
 
 static int ft3680_probe(struct spi_device *spi)
 {
@@ -813,6 +927,7 @@ static int ft3680_probe(struct spi_device *spi)
 	ts->input->id.bustype = BUS_SPI;
 	input_set_drvdata(ts->input, ts);
 	input_set_capability(ts->input, EV_KEY, BTN_TOUCH);
+	input_set_capability(ts->input, EV_KEY, KEY_WAKEUP);
 	input_set_abs_params(ts->input, ABS_MT_POSITION_X, 0, 1079, 0, 0);
 	input_set_abs_params(ts->input, ABS_MT_POSITION_Y, 0, 2399, 0, 0);
 	input_set_abs_params(ts->input, ABS_MT_TOUCH_MAJOR, 0, 0x7f, 0, 0);
@@ -836,6 +951,9 @@ static int ft3680_probe(struct spi_device *spi)
 	error = devm_add_action_or_reset(dev, ft3680_stop, ts);
 	if (error)
 		return error;
+
+	/* A double tap turns the screen on if user space asks for it */
+	device_set_wakeup_capable(dev, true);
 
 	error = ft3680_register_proximity(ts);
 	if (error)
@@ -871,6 +989,7 @@ static struct spi_driver ft3680_driver = {
 	.driver = {
 		.name = "focaltech-ft3680",
 		.of_match_table = ft3680_of_match,
+		.pm = pm_sleep_ptr(&ft3680_pm_ops),
 	},
 	.probe = ft3680_probe,
 	.id_table = ft3680_spi_ids,
