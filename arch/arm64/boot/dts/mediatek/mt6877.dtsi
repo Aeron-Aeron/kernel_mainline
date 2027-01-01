@@ -989,6 +989,24 @@
 			status = "disabled";
 		};
 
+		gps: gps@18c00000 {
+			compatible = "mediatek,mt6877-gps";
+			reg = <0 0x18000000 0 0x100000>,
+			      <0 0x18c00000 0 0x100000>,
+			      <0 0x10003304 0 0x4>,
+			      <0 0x1001c018 0 0xc>;
+			reg-names = "conn_infra_base", "conn_gps_base",
+				    "status_dummy_cr", "tia_gps";
+			interrupts = <GIC_SPI 469 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 470 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 471 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 472 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 473 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 474 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 475 IRQ_TYPE_LEVEL_HIGH>;
+			status = "disabled";
+		};
+
 		camsys: clock-controller@1a000000 {
 			compatible = "mediatek,mt6877-camsys_main", "syscon";
 			reg = <0 0x1a000000 0 0x1000>;
