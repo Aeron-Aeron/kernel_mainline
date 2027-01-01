@@ -2731,9 +2731,12 @@ static int mt6877_afe_runtime_suspend(struct device *dev)
 			   INNER_LOOP_BACK_MODE_MASK_SFT,
 			   0x3f << INNER_LOOP_BACK_MODE_SFT);
 
-	/* cache only */
+	mt6877_afe_disable_clock(afe);
+
+	/* cache only, after the clock gates that are in the same registers */
 	regcache_cache_only(afe->regmap, true);
 	regcache_mark_dirty(afe->regmap);
+	return 0;
 
 skip_regmap:
 	mt6877_afe_disable_clock(afe);
@@ -2746,14 +2749,20 @@ static int mt6877_afe_runtime_resume(struct device *dev)
 	struct mt6877_afe_private *afe_priv = afe->platform_priv;
 	int ret;
 
+	/* the clock gates are in the same registers, so let them through first */
+	if (afe->regmap)
+		regcache_cache_only(afe->regmap, false);
+
 	ret = mt6877_afe_enable_clock(afe);
-	if (ret)
+	if (ret) {
+		if (afe->regmap)
+			regcache_cache_only(afe->regmap, true);
 		return ret;
+	}
 
 	if (!afe->regmap)
 		goto skip_regmap;
 
-	regcache_cache_only(afe->regmap, false);
 	regcache_sync(afe->regmap);
 	/* enable audio sys DCM for power saving */
 	regmap_update_bits(afe_priv->infracfg_ao,
