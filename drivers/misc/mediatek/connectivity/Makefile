@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-obj-$(CONFIG_MTK_CONNSYS) += conninfra.o connfem/ bt/ wlan/adaptor/ wlan/core/gen4m/
+obj-$(CONFIG_MTK_CONNSYS) += conninfra.o connfem/ bt/ gps/ wlan/adaptor/ wlan/core/gen4m/
 
 conninfra-y := common/connectivity_build_in_adapter.o \
 	common/wmt_build_in_adapter.o \
