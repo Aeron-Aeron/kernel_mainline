@@ -60,6 +60,11 @@ properties:
   "#sound-dai-cells":
     const: 1
 
+  "#clock-cells":
+    description:
+      The outputs are listed in dt-bindings/clock/mediatek,mt6359-clk.h.
+    const: 1
+
   rtc:
     type: object
     $ref: /schemas/rtc/rtc.yaml#
