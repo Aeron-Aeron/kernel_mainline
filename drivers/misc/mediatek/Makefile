@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
+obj-$(CONFIG_MTK_CCCI) += ccci_util/ ccmni/ eccci/
 obj-$(CONFIG_MTK_CONNSYS) += btif/ connectivity/
 
 subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/include \

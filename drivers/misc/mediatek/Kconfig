@@ -11,3 +11,12 @@ config MTK_CONNSYS
 
 	  This builds the modules btif, conninfra, connfem, wmt_wifi,
 	  wlan_gen4m and btmtk_conn.
+
+config MTK_CCCI
+	tristate "MediaTek MT6877 modem"
+	depends on ARCH_MEDIATEK || COMPILE_TEST
+	depends on m && ARM64 && OF && NET
+	select PAGE_POOL
+	help
+	  MediaTek's drivers for the modem inside the MT6877 (Dimensity 900,
+	  1080 and 7050).
