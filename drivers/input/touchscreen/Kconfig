@@ -433,6 +433,8 @@ config TOUCHSCREEN_FOCALTECH_FT3680
 	tristate "Focaltech FT3680 SPI touchscreen"
 	depends on SPI
 	depends on GPIOLIB
+	depends on IIO
+	depends on DRM || !DRM
 	help
 	  Say Y here to enable support for Focaltech FT3680 SPI
 	  touchscreen controllers found on Xiaomi Ruby devices.

@@ -10,6 +10,7 @@
 #include <linux/delay.h>
 #include <linux/firmware.h>
 #include <linux/gpio/consumer.h>
+#include <linux/iio/iio.h>
 #include <linux/input.h>
 #include <linux/input/mt.h>
 #include <linux/input/touchscreen.h>
@@ -19,6 +20,9 @@
 #include <linux/slab.h>
 #include <linux/spi/spi.h>
 #include <linux/unaligned.h>
+#include <linux/workqueue.h>
+
+#include <drm/drm_panel.h>
 
 #define FT3680_MAX_TOUCHES		10
 #define FT3680_POINT_LEN		6
@@ -32,10 +36,18 @@
 #define FT3680_SPI_STATUS_ERROR		0xa0
 
 #define FT3680_REG_TOUCH_DATA		0x01
+#define FT3680_REG_PALM_MODE		0x9a
+#define FT3680_REG_PALM_STATE		0x9b
 #define FT3680_REG_CHIP_ID_H		0xa3
+#define FT3680_REG_POWER_MODE		0xa5
 #define FT3680_REG_CHIP_ID_L		0x9f
 #define FT3680_CHIP_ID_H		0x56
 #define FT3680_CHIP_ID_L		0x62
+#define FT3680_PALM_MODE_ON		0x05
+#define FT3680_POWER_MODE_SLEEP		0x03
+
+#define FT3680_WAKE_TIMEOUT_MS		500
+#define FT3680_PROXIMITY_IDLE_MS	3000
 
 #define FT3680_CMD_START		0x55
 #define FT3680_CMD_READ_BOOT_ID		0x90
@@ -62,6 +74,14 @@ struct ft3680 {
 	struct gpio_desc *reset_gpio;
 	struct gpio_desc *dvdd_gpio;
 	struct mutex lock; /* Serialize SPI transfers. */
+	struct mutex state_lock; /* Protects the fields below */
+	struct drm_panel_follower follower;
+	struct work_struct wake_work;
+	struct delayed_work proximity_idle_work;
+	bool screen_on;
+	bool asleep;
+	bool proximity_on;
+	bool near;
 	u16 active_slots;
 };
 
@@ -386,6 +406,227 @@ err_dvdd:
 	return error;
 }
 
+static int ft3680_write_reg(struct ft3680 *ts, u8 reg, u8 value)
+{
+	u8 buf[] = { reg, value };
+	int error;
+
+	mutex_lock(&ts->lock);
+	error = ft3680_write(ts, buf, sizeof(buf));
+	mutex_unlock(&ts->lock);
+
+	return error;
+}
+
+static int ft3680_read_reg(struct ft3680 *ts, u8 reg, u8 *value)
+{
+	int error;
+
+	mutex_lock(&ts->lock);
+	error = ft3680_read(ts, reg, value, 1);
+	mutex_unlock(&ts->lock);
+
+	return error;
+}
+
+static void ft3680_release_all(struct ft3680 *ts)
+{
+	unsigned int i;
+
+	for (i = 0; i < FT3680_MAX_TOUCHES; i++) {
+		input_mt_slot(ts->input, i);
+		input_mt_report_slot_inactive(ts->input);
+	}
+	input_report_key(ts->input, BTN_TOUCH, 0);
+	input_mt_sync_frame(ts->input);
+	input_sync(ts->input);
+	ts->active_slots = 0;
+}
+
+/* Only a reset wakes the controller up */
+static int ft3680_wake(struct ft3680 *ts)
+{
+	unsigned long timeout;
+	u8 id;
+
+	gpiod_set_value_cansleep(ts->reset_gpio, 1);
+	usleep_range(1000, 1100);
+	gpiod_set_value_cansleep(ts->reset_gpio, 0);
+
+	timeout = jiffies + msecs_to_jiffies(FT3680_WAKE_TIMEOUT_MS);
+	do {
+		msleep(20);
+		if (!ft3680_read_reg(ts, FT3680_REG_CHIP_ID_H, &id) &&
+		    id == FT3680_CHIP_ID_H)
+			return 0;
+	} while (time_before(jiffies, timeout));
+
+	return -ETIMEDOUT;
+}
+
+/* The controller runs while the screen is on or somebody asks for proximity */
+static int ft3680_update_power(struct ft3680 *ts)
+{
+	bool awake = ts->screen_on || ts->proximity_on;
+	int error = 0;
+
+	lockdep_assert_held(&ts->state_lock);
+
+	if (awake == !ts->asleep)
+		return 0;
+
+	if (awake) {
+		error = ft3680_wake(ts);
+		if (error)
+			dev_err(&ts->spi->dev, "failed to wake up: %d\n", error);
+		ts->asleep = false;
+		enable_irq(ts->spi->irq);
+	} else {
+		disable_irq(ts->spi->irq);
+		ts->asleep = true;
+		error = ft3680_write_reg(ts, FT3680_REG_POWER_MODE,
+					 FT3680_POWER_MODE_SLEEP);
+		if (error)
+			dev_err(&ts->spi->dev, "failed to sleep: %d\n", error);
+	}
+
+	return error;
+}
+
+static int ft3680_set_proximity(struct ft3680 *ts, bool on)
+{
+	int error;
+
+	lockdep_assert_held(&ts->state_lock);
+
+	if (ts->proximity_on == on)
+		return 0;
+
+	ts->proximity_on = on;
+	WRITE_ONCE(ts->near, false);
+	error = ft3680_update_power(ts);
+	if (error || ts->asleep)
+		return error;
+
+	return ft3680_write_reg(ts, FT3680_REG_PALM_MODE,
+				on ? FT3680_PALM_MODE_ON : 0);
+}
+
+static void ft3680_wake_work(struct work_struct *work)
+{
+	struct ft3680 *ts = container_of(work, struct ft3680, wake_work);
+
+	guard(mutex)(&ts->state_lock);
+	ft3680_update_power(ts);
+}
+
+static void ft3680_proximity_idle_work(struct work_struct *work)
+{
+	struct ft3680 *ts = container_of(to_delayed_work(work), struct ft3680,
+					 proximity_idle_work);
+
+	guard(mutex)(&ts->state_lock);
+	ft3680_set_proximity(ts, false);
+}
+
+static int ft3680_panel_prepared(struct drm_panel_follower *follower)
+{
+	struct ft3680 *ts = container_of(follower, struct ft3680, follower);
+
+	mutex_lock(&ts->state_lock);
+	WRITE_ONCE(ts->screen_on, true);
+	mutex_unlock(&ts->state_lock);
+
+	/* Waking up takes a while, do not hold up the panel */
+	schedule_work(&ts->wake_work);
+
+	return 0;
+}
+
+static int ft3680_panel_unpreparing(struct drm_panel_follower *follower)
+{
+	struct ft3680 *ts = container_of(follower, struct ft3680, follower);
+
+	cancel_work_sync(&ts->wake_work);
+
+	guard(mutex)(&ts->state_lock);
+	WRITE_ONCE(ts->screen_on, false);
+	ft3680_update_power(ts);
+	synchronize_irq(ts->spi->irq);
+	ft3680_release_all(ts);
+
+	return 0;
+}
+
+static const struct drm_panel_follower_funcs ft3680_follower_funcs = {
+	.panel_prepared = ft3680_panel_prepared,
+	.panel_unpreparing = ft3680_panel_unpreparing,
+};
+
+/*
+ * The phone has no proximity sensor. The controller can tell a face from a
+ * finger instead, which is enough to turn the screen off during a call.
+ */
+static int ft3680_proximity_read(struct iio_dev *indio_dev,
+				 struct iio_chan_spec const *chan,
+				 int *val, int *val2, long mask)
+{
+	struct ft3680 *ts = *(struct ft3680 **)iio_priv(indio_dev);
+	int error;
+
+	if (mask != IIO_CHAN_INFO_RAW)
+		return -EINVAL;
+
+	mod_delayed_work(system_dfl_wq, &ts->proximity_idle_work,
+			 msecs_to_jiffies(FT3680_PROXIMITY_IDLE_MS));
+
+	mutex_lock(&ts->state_lock);
+	error = ft3680_set_proximity(ts, true);
+	mutex_unlock(&ts->state_lock);
+	if (error)
+		return error;
+
+	*val = READ_ONCE(ts->near);
+
+	return IIO_VAL_INT;
+}
+
+static const struct iio_info ft3680_proximity_info = {
+	.read_raw = ft3680_proximity_read,
+};
+
+static const struct iio_chan_spec ft3680_proximity_channel = {
+	.type = IIO_PROXIMITY,
+	.info_mask_separate = BIT(IIO_CHAN_INFO_RAW),
+};
+
+static void ft3680_stop(void *data)
+{
+	struct ft3680 *ts = data;
+
+	cancel_work_sync(&ts->wake_work);
+	cancel_delayed_work_sync(&ts->proximity_idle_work);
+}
+
+static int ft3680_register_proximity(struct ft3680 *ts)
+{
+	struct device *dev = &ts->spi->dev;
+	struct iio_dev *indio_dev;
+
+	indio_dev = devm_iio_device_alloc(dev, sizeof(ts));
+	if (!indio_dev)
+		return -ENOMEM;
+
+	*(struct ft3680 **)iio_priv(indio_dev) = ts;
+	indio_dev->name = "proximity";
+	indio_dev->info = &ft3680_proximity_info;
+	indio_dev->modes = INDIO_DIRECT_MODE;
+	indio_dev->channels = &ft3680_proximity_channel;
+	indio_dev->num_channels = 1;
+
+	return devm_iio_device_register(dev, indio_dev);
+}
+
 static irqreturn_t ft3680_irq_thread(int irq, void *data)
 {
 	struct ft3680 *ts = data;
@@ -403,6 +644,18 @@ static irqreturn_t ft3680_irq_thread(int irq, void *data)
 				    "failed to read touch report: %d\n", error);
 		return IRQ_HANDLED;
 	}
+
+	if (READ_ONCE(ts->proximity_on)) {
+		u8 state;
+
+		if (!ft3680_read_reg(ts, FT3680_REG_PALM_STATE, &state) &&
+		    state <= 1)
+			WRITE_ONCE(ts->near, state);
+	}
+
+	/* Do not let an ear press buttons on a dark screen */
+	if (!READ_ONCE(ts->screen_on))
+		return IRQ_HANDLED;
 
 	event_type = buf[1] >> 4;
 	point_count = buf[1] & 0x0f;
@@ -478,7 +731,11 @@ static int ft3680_probe(struct spi_device *spi)
 		return -ENOMEM;
 
 	ts->spi = spi;
+	ts->screen_on = true;
 	mutex_init(&ts->lock);
+	mutex_init(&ts->state_lock);
+	INIT_WORK(&ts->wake_work, ft3680_wake_work);
+	INIT_DELAYED_WORK(&ts->proximity_idle_work, ft3680_proximity_idle_work);
 	spi_set_drvdata(spi, ts);
 
 	error = ft3680_check_panel_id(dev);
@@ -575,6 +832,22 @@ static int ft3680_probe(struct spi_device *spi)
 					  dev_name(dev), ts);
 	if (error)
 		return dev_err_probe(dev, error, "failed to request IRQ\n");
+
+	error = devm_add_action_or_reset(dev, ft3680_stop, ts);
+	if (error)
+		return error;
+
+	error = ft3680_register_proximity(ts);
+	if (error)
+		return dev_err_probe(dev, error, "failed to register proximity\n");
+
+	if (drm_is_panel_follower(dev)) {
+		ts->follower.funcs = &ft3680_follower_funcs;
+		error = devm_drm_panel_add_follower(dev, &ts->follower);
+		if (error)
+			return dev_err_probe(dev, error,
+					     "failed to follow the panel\n");
+	}
 
 	dev_info(dev, "FT3680 touchscreen, chip ID %02x:%02x\n", id_h, id_l);
 	return 0;
