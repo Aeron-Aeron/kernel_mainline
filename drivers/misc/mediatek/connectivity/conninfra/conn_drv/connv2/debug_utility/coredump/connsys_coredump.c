@@ -498,6 +498,8 @@ do { \
 	FORMAT_STRING(buf, len, max_len, sec_len, "</main>\n");
 
 format_finish:
+	pr_err("%s firmware crashed: %s %s keyword: %s\n", ctx->hw_config.name,
+	       ctx->info.assert_info, ctx->info.assert_type, ctx->info.keyword);
 	pr_info("== Issue info ==\n");
 	pr_info("%s\n", buf);
 	pr_info("===== END =====\n");
