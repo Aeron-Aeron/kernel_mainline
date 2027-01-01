@@ -663,6 +663,7 @@ int get_smem_align_padding_size(void);
 int get_md_smem_dfd_size(void);
 unsigned int get_md_smem_cachable_offset(void);
 phys_addr_t get_smem_phy_start_addr(int id, enum SMEM_USER_ID user_id, int *size_o);
+phys_addr_t mtk_ccci_get_smem_phy_start_addr(enum SMEM_USER_ID user_id, int *size_o);
 
 unsigned long ccci_get_md_boot_count(void); /* Export by ccci fsm */
 int exec_ccci_kern_func(unsigned int id, char *buf,
