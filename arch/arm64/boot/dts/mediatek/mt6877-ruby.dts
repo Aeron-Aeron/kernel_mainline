@@ -31,6 +31,13 @@
 		stdout-path = "serial0:921600n8";
 	};
 
+	vcamd: regulator-vcamd {
+		compatible = "regulator-fixed";
+		regulator-name = "vcamd";
+		gpio = <&pio 154 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+	};
+
 	panel_vddi: regulator-panel-vddi {
 		compatible = "regulator-fixed";
 		regulator-name = "panel-vddi";
@@ -444,6 +451,28 @@
 		};
 	};
 
+	i2c9_pins: i2c9-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO147__FUNC_SCL9>,
+				 <PINMUX_GPIO148__FUNC_SDA9>;
+			bias-pull-up;
+		};
+	};
+
+	camera_pins: camera-pins {
+		pins-mclk {
+			pinmux = <PINMUX_GPIO151__FUNC_CMMCLK2>;
+			drive-strength = <4>;
+		};
+
+		pins-power {
+			pinmux = <PINMUX_GPIO154__FUNC_GPIO154>,
+				 <PINMUX_GPIO159__FUNC_GPIO159>,
+				 <PINMUX_GPIO191__FUNC_GPIO191>;
+			bias-disable;
+		};
+	};
+
 	/* The top speaker doubles as the earpiece, low selects the speaker */
 	spk-sw-hog {
 		gpio-hog;
@@ -689,6 +718,11 @@
 	mediatek,mic-type-2 = <3>; /* DCC */
 };
 
+&mt6359_vcamio_ldo_reg {
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+};
+
 &mt6359_vcn33_1_ldo_reg {
 	regulator-min-microvolt = <3300000>;
 	regulator-max-microvolt = <3300000>;
@@ -843,6 +877,27 @@
 	pinctrl-0 = <&i2c0_pins>;
 	status = "okay";
 
+	regulator@2f {
+		compatible = "willsemi,wl2868c";
+		reg = <0x2f>;
+
+		regulators {
+			vcama: ldo3 {
+				regulator-name = "vcama";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+				regulator-active-discharge = <1>;
+			};
+
+			vcama1: ldo7 {
+				regulator-name = "vcama1";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+				regulator-active-discharge = <1>;
+			};
+		};
+	};
+
 	vibrator@5a {
 		compatible = "awinic,aw86927";
 		reg = <0x5a>;
@@ -894,6 +949,52 @@
 		firmware-name = "aw882xx_acf.bin";
 		awinic,audio-channel = <1>;
 		sound-name-prefix = "Bottom";
+	};
+};
+
+&i2c9 {
+	clock-frequency = <400000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c9_pins>;
+	status = "okay";
+
+	camera@10 {
+		compatible = "sony,imx766";
+		reg = <0x10>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&camera_pins>;
+		clocks = <&topckgen CLK_TOP_CAMTG3_SEL>;
+		assigned-clocks = <&topckgen CLK_TOP_CAMTG3_SEL>;
+		assigned-clock-parents = <&topckgen CLK_TOP_UNIVPLL_192M_D8>;
+		avdd-supply = <&vcama>;
+		avdd1-supply = <&vcama1>;
+		dvdd-supply = <&vcamd>;
+		dovdd-supply = <&mt6359_vcamio_ldo_reg>;
+		powerdown-gpios = <&pio 191 GPIO_ACTIVE_LOW>;
+		reset-gpios = <&pio 159 GPIO_ACTIVE_LOW>;
+		rotation = <90>;
+		orientation = <1>;
+
+		port {
+			imx766_out: endpoint {
+				remote-endpoint = <&csi_main>;
+				bus-type = <1>;
+				data-lanes = <1 2 3>;
+				link-frequencies = /bits/ 64 <1016000000>;
+			};
+		};
+	};
+};
+
+&camera {
+	status = "okay";
+};
+
+&csi2 {
+	csi_main: endpoint {
+		remote-endpoint = <&imx766_out>;
+		bus-type = <1>;
+		data-lanes = <1 2 3>;
 	};
 };
 
@@ -960,6 +1061,10 @@
 };
 
 &larb0 {
+	status = "okay";
+};
+
+&larb13 {
 	status = "okay";
 };
 
