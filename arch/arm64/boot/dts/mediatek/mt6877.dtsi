@@ -315,6 +315,8 @@
 				 <&topckgen CLK_TOP_UNIVPLL_D4>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster0_opp>;
+			capacity-dmips-mhz = <273>;
+			dynamic-power-coefficient = <85>;
 			#cooling-cells = <2>;
 		};
 
@@ -328,6 +330,8 @@
 				 <&topckgen CLK_TOP_UNIVPLL_D4>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster0_opp>;
+			capacity-dmips-mhz = <273>;
+			dynamic-power-coefficient = <85>;
 			#cooling-cells = <2>;
 		};
 
@@ -341,6 +345,8 @@
 				 <&topckgen CLK_TOP_UNIVPLL_D4>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster0_opp>;
+			capacity-dmips-mhz = <273>;
+			dynamic-power-coefficient = <85>;
 			#cooling-cells = <2>;
 		};
 
@@ -354,6 +360,8 @@
 				 <&topckgen CLK_TOP_UNIVPLL_D4>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster0_opp>;
+			capacity-dmips-mhz = <273>;
+			dynamic-power-coefficient = <85>;
 			#cooling-cells = <2>;
 		};
 
@@ -367,6 +375,8 @@
 				 <&topckgen CLK_TOP_UNIVPLL_D4>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster0_opp>;
+			capacity-dmips-mhz = <273>;
+			dynamic-power-coefficient = <85>;
 			#cooling-cells = <2>;
 		};
 
@@ -380,6 +390,8 @@
 				 <&topckgen CLK_TOP_UNIVPLL_D4>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster0_opp>;
+			capacity-dmips-mhz = <273>;
+			dynamic-power-coefficient = <85>;
 			#cooling-cells = <2>;
 		};
 
@@ -393,6 +405,8 @@
 				 <&topckgen CLK_TOP_UNIVPLL_D4>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster1_opp>;
+			capacity-dmips-mhz = <1024>;
+			dynamic-power-coefficient = <275>;
 			#cooling-cells = <2>;
 		};
 
@@ -406,6 +420,8 @@
 				 <&topckgen CLK_TOP_UNIVPLL_D4>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster1_opp>;
+			capacity-dmips-mhz = <1024>;
+			dynamic-power-coefficient = <275>;
 			#cooling-cells = <2>;
 		};
 	};
