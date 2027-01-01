@@ -465,6 +465,12 @@
 					#power-domain-cells = <0>;
 				};
 
+				power-domain@MT6877_POWER_DOMAIN_MD {
+					reg = <MT6877_POWER_DOMAIN_MD>;
+					mediatek,infracfg = <&infracfg>;
+					#power-domain-cells = <0>;
+				};
+
 				power-domain@MT6877_POWER_DOMAIN_AUDIO {
 					reg = <MT6877_POWER_DOMAIN_AUDIO>;
 					clocks = <&topckgen CLK_TOP_AUD_INTBUS_SEL>,
@@ -528,6 +534,11 @@
 			#reset-cells = <1>;
 		};
 
+		infracfg_mem: infracfg-ao-mem@10002000 {
+			compatible = "mediatek,infracfg_ao_mem";
+			reg = <0 0x10002000 0 0x1000>;
+		};
+
 		pericfg: syscon@10003000 {
 			compatible = "mediatek,mt6877-pericfg", "syscon";
 			reg = <0 0x10003000 0 0x1000>;
@@ -551,6 +562,30 @@
 			compatible = "mediatek,mt6877-mcusys", "syscon";
 			reg = <0 0x0c53a000 0 0x1000>;
 			#clock-cells = <1>;
+		};
+
+		ccif: ccif@10209000 {
+			compatible = "mediatek,ccci_ccif";
+			reg = <0 0x10209000 0 0x1000>,
+			      <0 0x1020a000 0 0x1000>;
+			interrupts = <GIC_SPI 238 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 239 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&infracfg CLK_IFRAO_CCIF_AP>,
+				 <&infracfg CLK_IFRAO_CCIF_MD>,
+				 <&infracfg CLK_IFRAO_CCIF1_AP>,
+				 <&infracfg CLK_IFRAO_CCIF1_MD>,
+				 <&infracfg CLK_IFRAO_CCIF2_AP>,
+				 <&infracfg CLK_IFRAO_CCIF2_MD>,
+				 <&infracfg CLK_IFRAO_CCIF4_MD>,
+				 <&infracfg CLK_IFRAO_CCIF5_MD>;
+			clock-names = "infra-ccif-ap", "infra-ccif-md",
+				      "infra-ccif1-ap", "infra-ccif1-md",
+				      "infra-ccif2-ap", "infra-ccif2-md",
+				      "infra-ccif4-md", "infra-ccif5-md";
+			mediatek,sram-size = <512>;
+			ccif-pericfg = <&pericfg>;
+			ccif-infracfg = <&infracfg>;
+			status = "disabled";
 		};
 
 		gce: mailbox@10228000 {
@@ -627,6 +662,26 @@
 			nvmem-cells = <&lvts_calib>;
 			nvmem-cell-names = "lvts-calib-data-1";
 			#thermal-sensor-cells = <1>;
+		};
+
+		md_ccif4: md-ccif@1024d000 {
+			compatible = "mediatek,md_ccif4";
+			reg = <0 0x1024d000 0 0x1000>;
+		};
+
+		md_ccif5: md-ccif@1025d000 {
+			compatible = "mediatek,md_ccif5";
+			reg = <0 0x1025d000 0 0x1000>;
+		};
+
+		auxadc: adc@11001000 {
+			compatible = "mediatek,mt6877-auxadc",
+				     "mediatek,mt6765-auxadc";
+			reg = <0 0x11001000 0 0x1000>;
+			clocks = <&infracfg CLK_IFRAO_AUXADC>;
+			clock-names = "main";
+			#io-channel-cells = <1>;
+			status = "disabled";
 		};
 
 		btif: serial@1100c000 {
@@ -1175,6 +1230,25 @@
 			gpio-controller;
 			#gpio-cells = <2>;
 			gpio-ranges = <&pio 0 0 226>;
+			status = "disabled";
+		};
+
+		dpmaif: dpmaif@10014000 {
+			compatible = "mediatek,dpmaif";
+			reg = <0 0x10014000 0 0x1000>,
+			      <0 0x1022d000 0 0x1000>,
+			      <0 0x1022c000 0 0x1000>,
+			      <0 0x1022e000 0 0x1000>;
+			interrupts = <GIC_SPI 253 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&infracfg CLK_IFRAO_DPMAIF_MAIN>,
+				 <&infracfg CLK_IFRAO_CLDMA_BCLK>;
+			clock-names = "infra-dpmaif-clk",
+				      "infra-dpmaif-blk-clk";
+			mediatek,dpmaif-ver = <2>;
+			mediatek,dpmaif-cap = <0x4a>;
+			mediatek,plat-info = <6877>;
+			net-spd-ver = <3>;
+			dpmaif-infracfg = <&infracfg>;
 			status = "disabled";
 		};
 
