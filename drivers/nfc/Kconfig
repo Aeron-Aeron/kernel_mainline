@@ -60,6 +60,15 @@ config NFC_VIRTUAL_NCI
 
 	  If unsure, say N.
 
+config NFC_ST21NFCD
+	tristate "STMicroelectronics ST21NFCD and ST54H"
+	depends on I2C && NFC_NCI
+	help
+	  NFC controllers found in many Android phones, connected over I2C.
+
+	  To compile this driver as a module, choose M here. The module will
+	  be called st21nfcd.
+
 source "drivers/nfc/fdp/Kconfig"
 source "drivers/nfc/pn544/Kconfig"
 source "drivers/nfc/pn533/Kconfig"
