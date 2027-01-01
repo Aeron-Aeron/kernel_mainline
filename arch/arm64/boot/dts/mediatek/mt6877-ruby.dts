@@ -889,6 +889,13 @@
 				regulator-active-discharge = <1>;
 			};
 
+			vcamaf: ldo6 {
+				regulator-name = "vcamaf";
+				regulator-min-microvolt = <2800000>;
+				regulator-max-microvolt = <2800000>;
+				regulator-active-discharge = <1>;
+			};
+
 			vcama1: ldo7 {
 				regulator-name = "vcama1";
 				regulator-min-microvolt = <1800000>;
@@ -958,6 +965,14 @@
 	pinctrl-0 = <&i2c9_pins>;
 	status = "okay";
 
+	lens: actuator@c {
+		compatible = "dongwoon,dw9800k";
+		reg = <0x0c>;
+		vdd-supply = <&vcamaf>;
+		dongwoon,sac-mode = <1>;
+		dongwoon,vcm-prescale = <0>;
+	};
+
 	camera@10 {
 		compatible = "sony,imx766";
 		reg = <0x10>;
@@ -974,6 +989,7 @@
 		reset-gpios = <&pio 159 GPIO_ACTIVE_LOW>;
 		rotation = <90>;
 		orientation = <1>;
+		lens-focus = <&lens>;
 
 		port {
 			imx766_out: endpoint {
