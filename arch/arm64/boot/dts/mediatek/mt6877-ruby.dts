@@ -168,6 +168,66 @@
 		status = "okay";
 	};
 
+	/* Little Kernel loads the modem and describes it in this node */
+	mddriver {
+		compatible = "mediatek,mddriver";
+		mediatek,mdhif-type = <6>; /* CCIF and DPMAIF */
+		mediatek,ap-plat-info = <6877>;
+		mediatek,md-generation = <6297>;
+		mediatek,offset-epon-md1 = <0x2844>;
+		mediatek,cldma-capability = <14>;
+		mediatek,boot-status-value = <0x5443000c>;
+		mediatek,power-flow-config = <0x2>;
+		mediatek,srclken-o1 = <0x8000>;
+		interrupt-parent = <&gic>;
+		interrupts = <GIC_SPI 110 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 238 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 239 IRQ_TYPE_LEVEL_HIGH>;
+		power-domains = <&spm MT6877_POWER_DOMAIN_MD>;
+		ccci-infracfg = <&infracfg>;
+		ccci-topckgen = <&topckgen>;
+		ccci-spmsleep = <&scpsys>;
+	};
+
+	md_auxadc {
+		compatible = "mediatek,md_auxadc";
+		io-channels = <&auxadc 2>;
+		io-channel-names = "md-channel";
+	};
+
+	/* The modem asks for the numbers of its pins by these names */
+	gpio_usage_mapping {
+		compatible = "mediatek,gpio_usage_mapping";
+		GPIO_RF_PWREN_RST_PIN = <&pio 77 0>;
+		GPIO_FDD_BAND_SUPPORT_DETECT_1ST_PIN = <&pio 117 0>;
+		GPIO_SIM2_SIO = <&pio 170 0>;
+		GPIO_SIM2_SCLK = <&pio 171 0>;
+		GPIO_SIM2_SRST = <&pio 172 0>;
+		GPIO_SIM1_SRST = <&pio 173 0>;
+		GPIO_SIM1_SCLK = <&pio 174 0>;
+		GPIO_SIM1_SIO = <&pio 175 0>;
+		GPIO_SIM1_HOT_PLUG = <&pio 176 0>;
+		GPIO_SIM2_HOT_PLUG = <&pio 177 0>;
+	};
+
+	md1_sim1_hot_plug_eint {
+		compatible = "mediatek,md1_sim1_hot_plug_eint-eint";
+		interrupts = <0 8>;
+		debounce = <0 100000>;
+		dedicated = <0 0>;
+		src_pin = <0 1>;
+		sockettype = <0 0>;
+	};
+
+	md1_sim2_hot_plug_eint {
+		compatible = "mediatek,md1_sim2_hot_plug_eint-eint";
+		interrupts = <1 8>;
+		debounce = <1 100000>;
+		dedicated = <1 0>;
+		src_pin = <1 2>;
+		sockettype = <1 0>;
+	};
+
 	memory@40000000 {
 		device_type = "memory";
 		reg = <0x0 0x40000000 0x0 0x08080000>,
@@ -625,6 +685,18 @@
 
 &mfg1 {
 	domain-supply = <&mt6359_vproc2_buck_reg>;
+};
+
+&auxadc {
+	status = "okay";
+};
+
+&ccif {
+	status = "okay";
+};
+
+&dpmaif {
+	status = "okay";
 };
 
 &pericfg {
