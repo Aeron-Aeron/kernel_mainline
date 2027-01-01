@@ -65,6 +65,7 @@
 		opp-500000000 {
 			opp-hz = /bits/ 64 <500000000>;
 			opp-microvolt = <650000>;
+			opp-suspend;
 		};
 		opp-650000000 {
 			opp-hz = /bits/ 64 <650000000>;
@@ -135,6 +136,7 @@
 		opp-650000000 {
 			opp-hz = /bits/ 64 <650000000>;
 			opp-microvolt = <650000>;
+			opp-suspend;
 		};
 		opp-740000000 {
 			opp-hz = /bits/ 64 <740000000>;
