@@ -6,17 +6,19 @@
  * them. A program can develop them and hand over the results here, and the
  * applications find an ordinary camera.
  *
- * The program opens /dev/user-camera and tells with VIDIOC_S_FMT and
- * VIDIOC_S_PARM what its pictures are like. The camera shows up then. Once
- * somebody wants pictures, poll() reports EPOLLOUT, and VIDIOC_QBUF with a user
- * pointer hands over one. It gets lost when nobody has a buffer for it, like
- * with any other camera.
+ * The program opens /dev/user-camera, writes a name for the camera and tells
+ * with VIDIOC_S_PARM and VIDIOC_S_FMT what its pictures are like. The camera
+ * shows up then. Once somebody wants pictures, poll() reports EPOLLOUT, and
+ * VIDIOC_QBUF with a user pointer hands over one. It gets lost when nobody has
+ * a buffer for it, like with any other camera. Each open file is one camera,
+ * it is gone when the file is closed.
  */
 
 #include <linux/miscdevice.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/poll.h>
+#include <linux/slab.h>
 #include <linux/uaccess.h>
 #include <linux/wait.h>
 
@@ -35,7 +37,7 @@ struct user_camera_buf {
 	struct list_head list;
 };
 
-static struct user_camera {
+struct user_camera {
 	struct v4l2_device v4l2_dev;
 	struct video_device vdev;
 	struct vb2_queue queue;
@@ -44,9 +46,9 @@ static struct user_camera {
 	wait_queue_head_t wait;
 	struct v4l2_pix_format pix;
 	struct v4l2_fract interval;
+	char name[32];
 	bool registered;
-	bool open;
-} user_camera;
+};
 
 /* The queue of the applications */
 
@@ -104,10 +106,6 @@ static int user_camera_start_streaming(struct vb2_queue *q, unsigned int count)
 {
 	struct user_camera *cam = vb2_get_drv_priv(q);
 
-	if (!cam->open) {
-		user_camera_return_bufs(cam, VB2_BUF_STATE_QUEUED);
-		return -ENODEV;
-	}
 	wake_up_interruptible(&cam->wait);
 
 	return 0;
@@ -131,9 +129,12 @@ static const struct vb2_ops user_camera_vb2_ops = {
 static int user_camera_querycap(struct file *file, void *priv,
 				struct v4l2_capability *cap)
 {
+	struct user_camera *cam = video_drvdata(file);
+
 	strscpy(cap->driver, KBUILD_MODNAME, sizeof(cap->driver));
-	strscpy(cap->card, "Camera", sizeof(cap->card));
-	strscpy(cap->bus_info, "platform:user-camera", sizeof(cap->bus_info));
+	strscpy(cap->card, cam->name, sizeof(cap->card));
+	snprintf(cap->bus_info, sizeof(cap->bus_info), "platform:user-camera-%d",
+		 cam->vdev.num);
 
 	return 0;
 }
@@ -217,10 +218,12 @@ static int user_camera_g_parm(struct file *file, void *priv,
 static int user_camera_enum_input(struct file *file, void *priv,
 				  struct v4l2_input *in)
 {
+	struct user_camera *cam = video_drvdata(file);
+
 	if (in->index)
 		return -EINVAL;
 	in->type = V4L2_INPUT_TYPE_CAMERA;
-	strscpy(in->name, "Camera", sizeof(in->name));
+	strscpy(in->name, cam->name, sizeof(in->name));
 
 	return 0;
 }
@@ -276,7 +279,7 @@ static int user_camera_register(struct user_camera *cam)
 	struct video_device *vdev = &cam->vdev;
 	int ret;
 
-	strscpy(vdev->name, "Camera", sizeof(vdev->name));
+	strscpy(vdev->name, cam->name, sizeof(vdev->name));
 	vdev->v4l2_dev = &cam->v4l2_dev;
 	vdev->fops = &user_camera_video_fops;
 	vdev->ioctl_ops = &user_camera_ioctl_ops;
@@ -292,35 +295,95 @@ static int user_camera_register(struct user_camera *cam)
 	return ret;
 }
 
+static void user_camera_free(struct v4l2_device *v4l2_dev)
+{
+	struct user_camera *cam = container_of(v4l2_dev, struct user_camera, v4l2_dev);
+
+	mutex_destroy(&cam->lock);
+	kfree(cam);
+}
+
 /* The side of the program */
 
 static int user_camera_open(struct inode *inode, struct file *file)
 {
-	struct user_camera *cam = &user_camera;
+	struct user_camera *cam;
+	struct vb2_queue *q;
+	int ret;
 
-	guard(mutex)(&cam->lock);
-	if (cam->open)
-		return -EBUSY;
-	cam->open = true;
+	cam = kzalloc_obj(*cam);
+	if (!cam)
+		return -ENOMEM;
+
+	mutex_init(&cam->lock);
+	INIT_LIST_HEAD(&cam->bufs);
+	init_waitqueue_head(&cam->wait);
+	cam->interval.numerator = 1;
+	cam->interval.denominator = 30;
+	strscpy(cam->name, "Camera", sizeof(cam->name));
+
+	q = &cam->queue;
+	q->type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+	q->io_modes = VB2_MMAP | VB2_DMABUF | VB2_READ;
+	q->drv_priv = cam;
+	q->buf_struct_size = sizeof(struct user_camera_buf);
+	q->ops = &user_camera_vb2_ops;
+	q->mem_ops = &vb2_vmalloc_memops;
+	q->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
+	q->min_queued_buffers = 1;
+	q->lock = &cam->lock;
+	ret = vb2_queue_init(q);
+	if (ret)
+		goto err_free;
+
+	strscpy(cam->v4l2_dev.name, KBUILD_MODNAME, sizeof(cam->v4l2_dev.name));
+	ret = v4l2_device_register(NULL, &cam->v4l2_dev);
+	if (ret)
+		goto err_free;
+	cam->v4l2_dev.release = user_camera_free;
+	file->private_data = cam;
 
 	return 0;
+
+err_free:
+	mutex_destroy(&cam->lock);
+	kfree(cam);
+
+	return ret;
 }
 
 static int user_camera_release(struct inode *inode, struct file *file)
 {
-	struct user_camera *cam = &user_camera;
+	struct user_camera *cam = file->private_data;
 
-	guard(mutex)(&cam->lock);
-	cam->open = false;
-	if (vb2_is_streaming(&cam->queue))
-		vb2_queue_error(&cam->queue);
+	if (cam->registered)
+		vb2_video_unregister_device(&cam->vdev);
+	v4l2_device_unregister(&cam->v4l2_dev);
+	v4l2_device_put(&cam->v4l2_dev);
 
 	return 0;
 }
 
+static ssize_t user_camera_write(struct file *file, const char __user *buf,
+				 size_t len, loff_t *pos)
+{
+	struct user_camera *cam = file->private_data;
+
+	guard(mutex)(&cam->lock);
+	if (cam->registered)
+		return -EBUSY;
+	if (!len || len >= sizeof(cam->name))
+		return -EINVAL;
+	if (copy_from_user(cam->name, buf, len))
+		return -EFAULT;
+	cam->name[len] = '\0';
+
+	return len;
+}
+
 static __poll_t user_camera_poll(struct file *file, poll_table *wait)
 {
-	struct user_camera *cam = &user_camera;
+	struct user_camera *cam = file->private_data;
 
 	poll_wait(file, &cam->wait, wait);
 
@@ -401,7 +464,7 @@ static int user_camera_picture(struct user_camera *cam, void __user *arg)
 static long user_camera_ioctl(struct file *file, unsigned int cmd,
 			      unsigned long arg)
 {
-	struct user_camera *cam = &user_camera;
+	struct user_camera *cam = file->private_data;
 	void __user *p = (void __user *)arg;
 
 	guard(mutex)(&cam->lock);
@@ -421,6 +484,7 @@ static const struct file_operations user_camera_fops = {
 	.owner = THIS_MODULE,
 	.open = user_camera_open,
 	.release = user_camera_release,
+	.write = user_camera_write,
 	.poll = user_camera_poll,
 	.unlocked_ioctl = user_camera_ioctl,
 };
@@ -431,55 +495,7 @@ static struct miscdevice user_camera_misc = {
 	.fops = &user_camera_fops,
 	.mode = 0600,
 };
-
-static int __init user_camera_init(void)
-{
-	struct user_camera *cam = &user_camera;
-	struct vb2_queue *q = &cam->queue;
-	int ret;
-
-	mutex_init(&cam->lock);
-	INIT_LIST_HEAD(&cam->bufs);
-	init_waitqueue_head(&cam->wait);
-	cam->interval.numerator = 1;
-	cam->interval.denominator = 30;
-
-	q->type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-	q->io_modes = VB2_MMAP | VB2_DMABUF | VB2_READ;
-	q->drv_priv = cam;
-	q->buf_struct_size = sizeof(struct user_camera_buf);
-	q->ops = &user_camera_vb2_ops;
-	q->mem_ops = &vb2_vmalloc_memops;
-	q->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
-	q->min_queued_buffers = 1;
-	q->lock = &cam->lock;
-	ret = vb2_queue_init(q);
-	if (ret)
-		return ret;
-
-	strscpy(cam->v4l2_dev.name, KBUILD_MODNAME, sizeof(cam->v4l2_dev.name));
-	ret = v4l2_device_register(NULL, &cam->v4l2_dev);
-	if (ret)
-		return ret;
-
-	ret = misc_register(&user_camera_misc);
-	if (ret)
-		v4l2_device_unregister(&cam->v4l2_dev);
-
-	return ret;
-}
-module_init(user_camera_init);
-
-static void __exit user_camera_exit(void)
-{
-	struct user_camera *cam = &user_camera;
-
-	misc_deregister(&user_camera_misc);
-	if (cam->registered)
-		vb2_video_unregister_device(&cam->vdev);
-	v4l2_device_unregister(&cam->v4l2_dev);
-}
-module_exit(user_camera_exit);
+module_misc_device(user_camera_misc);
 
 MODULE_DESCRIPTION("Camera with pictures from a program");
 MODULE_LICENSE("GPL");
