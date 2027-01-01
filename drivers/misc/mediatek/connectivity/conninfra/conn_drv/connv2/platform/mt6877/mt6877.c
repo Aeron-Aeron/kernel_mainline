@@ -164,7 +164,14 @@ int consys_co_clock_type_mt6877(void)
 
 int consys_clk_get_from_dts_mt6877(struct platform_device *pdev)
 {
+	int ret;
+
 	conn_power_dev = &pdev->dev;
+
+	/* The firmware keeps the connection while the phone sleeps */
+	ret = devm_device_init_wakeup(&pdev->dev);
+	if (ret)
+		return ret;
 
 	return devm_pm_runtime_enable(&pdev->dev);
 }
