@@ -7,3 +7,20 @@ source "drivers/media/platform/mediatek/mdp/Kconfig"
 source "drivers/media/platform/mediatek/vcodec/Kconfig"
 source "drivers/media/platform/mediatek/vpu/Kconfig"
 source "drivers/media/platform/mediatek/mdp3/Kconfig"
+
+config VIDEO_MEDIATEK_MT6877_CAMERA
+	tristate "MediaTek MT6877 camera interface"
+	depends on V4L_PLATFORM_DRIVERS
+	depends on VIDEO_DEV && OF && PM
+	depends on ARCH_MEDIATEK || COMPILE_TEST
+	select MEDIA_CONTROLLER
+	select V4L2_FWNODE
+	select VIDEO_V4L2_SUBDEV_API
+	select VIDEOBUF2_DMA_CONTIG
+	help
+	  Camera interface of the MediaTek MT6877 (Dimensity 900, 1080 and
+	  7050). It takes raw pictures from a CSI-2 sensor to memory, without
+	  the image processor.
+
+	  To compile this driver as a module, choose M here: the module will
+	  be called mt6877-camera.
