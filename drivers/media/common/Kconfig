@@ -24,6 +24,17 @@ config VIDEO_TVEEPROM
 	tristate
 	depends on I2C
 
+config VIDEO_USER_CAMERA
+	tristate "Camera with pictures from a program"
+	depends on VIDEO_DEV
+	select VIDEOBUF2_VMALLOC
+	help
+	  Some cameras only give raw pictures. This lets a program develop them
+	  and show the results to applications as an ordinary camera.
+
+	  To compile this driver as a module, choose M here: the module will
+	  be called user-camera.
+
 source "drivers/media/common/b2c2/Kconfig"
 source "drivers/media/common/saa7146/Kconfig"
 source "drivers/media/common/siano/Kconfig"
