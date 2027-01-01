@@ -5,6 +5,7 @@
 
 /dts-v1/;
 
+#include <dt-bindings/clock/mediatek,mt6359-clk.h>
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/interrupt-controller/irq.h>
@@ -398,6 +399,27 @@
 			pinmux = <PINMUX_GPIO64__FUNC_SCL0>,
 				 <PINMUX_GPIO65__FUNC_SDA0>;
 			bias-pull-up;
+		};
+	};
+
+	i2c3_pins: i2c3-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO186__FUNC_SCL3>,
+				 <PINMUX_GPIO187__FUNC_SDA3>;
+			bias-pull-up;
+		};
+	};
+
+	nfc_pins: nfc-pins {
+		pins-irq {
+			pinmux = <PINMUX_GPIO11__FUNC_GPIO11>;
+			input-enable;
+			bias-pull-down;
+		};
+
+		pins-reset {
+			pinmux = <PINMUX_GPIO10__FUNC_GPIO10>;
+			output-low;
 		};
 	};
 
@@ -829,6 +851,24 @@
 		interrupts-extended = <&pio 117 IRQ_TYPE_EDGE_FALLING>;
 		reset-gpios = <&pio 139 GPIO_ACTIVE_LOW>;
 		awinic,resonant-freq-hz = <170>;
+	};
+};
+
+&i2c3 {
+	clock-frequency = <400000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c3_pins>;
+	status = "okay";
+
+	/* Phones for India come without it */
+	nfc@8 {
+		compatible = "st,st21nfcd-i2c";
+		reg = <0x08>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&nfc_pins>;
+		clocks = <&pmic MT6359_CLK_NFC>;
+		interrupts-extended = <&pio 11 IRQ_TYPE_LEVEL_HIGH>;
+		reset-gpios = <&pio 10 GPIO_ACTIVE_LOW>;
 	};
 };
 

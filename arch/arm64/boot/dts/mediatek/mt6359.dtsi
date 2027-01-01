@@ -9,6 +9,7 @@
 		interrupt-controller;
 		#interrupt-cells = <2>;
 		#sound-dai-cells = <1>;
+		#clock-cells = <1>;
 
 		pmic_adc: adc {
 			compatible = "mediatek,mt6359-auxadc";
