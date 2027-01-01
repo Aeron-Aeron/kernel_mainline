@@ -137,13 +137,27 @@ struct hub_packet {
 
 #define HUB_CONFIG_EVENT		0x300
 
+enum hub_config_cmd {
+	HUB_CONFIG_DISABLE,
+	HUB_CONFIG_ENABLE,
+	HUB_CONFIG_DATA = 3,
+};
+
 struct hub_config {
 	__le32 event;
 	__le64 latency;
 	__le32 rate;		/* in 1/1024 Hz */
 	u8 type;
-	u8 enable;
+	u8 cmd;
 	__le16 flags;
+} __packed;
+
+/* HUB_CONFIG_DATA of the light sensor */
+struct hub_light_config {
+	struct hub_config config;
+	__le32 offset;
+	__le32 scale;		/* in 1/1000 */
+	__le32 reserved[4];
 } __packed;
 
 /* Sample ring buffer */
@@ -185,6 +199,7 @@ struct hub_sensor {
 	bool enabled;
 	bool streaming;
 	u32 rate;
+	u32 calibscale;
 	s32 values[3];
 	struct {
 		s32 values[3];
@@ -385,7 +400,7 @@ static int hub_sensor_set(struct hub_sensor *sensor, bool enable)
 		.event = cpu_to_le32(HUB_CONFIG_EVENT),
 		.rate = cpu_to_le32(sensor->rate * 1024),
 		.type = sensor->info->type,
-		.enable = enable,
+		.cmd = enable ? HUB_CONFIG_ENABLE : HUB_CONFIG_DISABLE,
 	};
 	int ret;
 
@@ -403,6 +418,24 @@ static int hub_sensor_set(struct hub_sensor *sensor, bool enable)
 	sensor->enabled = enable;
 
 	return 0;
+}
+
+/* Without a scale the firmware reports darkness all the time */
+static int hub_light_set_scale(struct hub_sensor *sensor, u32 scale)
+{
+	struct hub_light_config light = {
+		.config.event = cpu_to_le32(HUB_CONFIG_EVENT),
+		.config.type = sensor->info->type,
+		.config.cmd = HUB_CONFIG_DATA,
+		.scale = cpu_to_le32(scale),
+	};
+	int ret;
+
+	ret = hub_write_packet(sensor->hub, &light, sizeof(light));
+	if (!ret)
+		sensor->calibscale = scale;
+
+	return ret;
 }
 
 static void hub_sensor_idle(struct work_struct *work)
@@ -445,6 +478,10 @@ static int hub_read_raw(struct iio_dev *indio_dev,
 		*val = sensor->info->scale[0];
 		*val2 = sensor->info->scale[1];
 		return IIO_VAL_FRACTIONAL;
+	case IIO_CHAN_INFO_CALIBSCALE:
+		*val = sensor->calibscale;
+		*val2 = 1000;
+		return IIO_VAL_FRACTIONAL;
 	case IIO_CHAN_INFO_SAMP_FREQ:
 		*val = sensor->rate;
 		return IIO_VAL_INT;
@@ -459,14 +496,21 @@ static int hub_write_raw(struct iio_dev *indio_dev,
 {
 	struct hub_sensor *sensor = iio_priv(indio_dev);
 
-	if (mask != IIO_CHAN_INFO_SAMP_FREQ || val < 1 || val > 400)
-		return -EINVAL;
-
 	guard(mutex)(&sensor->lock);
 
-	sensor->rate = val;
-
-	return sensor->enabled ? hub_sensor_set(sensor, true) : 0;
+	switch (mask) {
+	case IIO_CHAN_INFO_CALIBSCALE:
+		if (val < 0 || val > 100 || val2 < 0 || (!val && val2 < 1000))
+			return -EINVAL;
+		return hub_light_set_scale(sensor, val * 1000 + val2 / 1000);
+	case IIO_CHAN_INFO_SAMP_FREQ:
+		if (val < 1 || val > 400)
+			return -EINVAL;
+		sensor->rate = val;
+		return sensor->enabled ? hub_sensor_set(sensor, true) : 0;
+	default:
+		return -EINVAL;
+	}
 }
 
 static const struct iio_info hub_iio_info = {
@@ -504,9 +548,9 @@ static const struct iio_buffer_setup_ops hub_buffer_ops = {
 	.predisable = hub_buffer_disable,
 };
 
-#define HUB_CHANNEL(_type, _index)					\
+#define HUB_CHANNEL(_type, _index, _info)				\
 	.type = _type,							\
-	.info_mask_separate = BIT(IIO_CHAN_INFO_RAW),			\
+	.info_mask_separate = BIT(IIO_CHAN_INFO_RAW) | (_info),		\
 	.info_mask_shared_by_type = BIT(IIO_CHAN_INFO_SCALE),		\
 	.info_mask_shared_by_all = BIT(IIO_CHAN_INFO_SAMP_FREQ),	\
 	.scan_index = _index,						\
@@ -520,7 +564,7 @@ static const struct iio_buffer_setup_ops hub_buffer_ops = {
 	{								\
 		.modified = 1,						\
 		.channel2 = IIO_MOD_##_axis,				\
-		HUB_CHANNEL(_type, IIO_MOD_##_axis - IIO_MOD_X),	\
+		HUB_CHANNEL(_type, IIO_MOD_##_axis - IIO_MOD_X, 0),	\
 	}
 
 #define HUB_AXES(_type)							\
@@ -531,17 +575,19 @@ static const struct iio_buffer_setup_ops hub_buffer_ops = {
 		IIO_CHAN_SOFT_TIMESTAMP(3),				\
 	}
 
-#define HUB_SINGLE(_type)						\
+#define HUB_SINGLE(_type, _info)					\
 	{								\
-		{ HUB_CHANNEL(_type, 0) },				\
+		{ HUB_CHANNEL(_type, 0, _info) },			\
 		IIO_CHAN_SOFT_TIMESTAMP(1),				\
 	}
 
 static const struct iio_chan_spec hub_accel_channels[] = HUB_AXES(IIO_ACCEL);
 static const struct iio_chan_spec hub_gyro_channels[] = HUB_AXES(IIO_ANGL_VEL);
 static const struct iio_chan_spec hub_magn_channels[] = HUB_AXES(IIO_MAGN);
-static const struct iio_chan_spec hub_light_channels[] = HUB_SINGLE(IIO_LIGHT);
-static const struct iio_chan_spec hub_prox_channels[] = HUB_SINGLE(IIO_PROXIMITY);
+static const struct iio_chan_spec hub_light_channels[] =
+	HUB_SINGLE(IIO_LIGHT, BIT(IIO_CHAN_INFO_CALIBSCALE));
+static const struct iio_chan_spec hub_prox_channels[] =
+	HUB_SINGLE(IIO_PROXIMITY, 0);
 
 #define HUB_SENSOR(_type, _name, _channels, _scale, _scale2)		\
 	{								\
@@ -552,13 +598,14 @@ static const struct iio_chan_spec hub_prox_channels[] = HUB_SINGLE(IIO_PROXIMITY
 		.scale = { _scale, _scale2 },				\
 	}
 
+#define HUB_TYPE_LIGHT			5
 #define HUB_TYPE_PROXIMITY		8
 
 static const struct hub_sensor_info hub_sensors[] = {
 	HUB_SENSOR(1, "accel", hub_accel_channels, 1, 1000),
 	HUB_SENSOR(2, "magn", hub_magn_channels, 1, 10000),
 	HUB_SENSOR(4, "gyro", hub_gyro_channels, 1, 1000000),
-	HUB_SENSOR(5, "light", hub_light_channels, 1, 1),
+	HUB_SENSOR(HUB_TYPE_LIGHT, "light", hub_light_channels, 1, 1),
 	HUB_SENSOR(HUB_TYPE_PROXIMITY, "proximity", hub_prox_channels, 1, 1),
 };
 
@@ -763,6 +810,12 @@ static int hub_add_sensor(struct mtk_hub *hub, const struct hub_sensor_info *inf
 	indio_dev->channels = info->channels;
 	indio_dev->num_channels = info->num_channels;
 	indio_dev->modes = INDIO_DIRECT_MODE;
+
+	if (info->type == HUB_TYPE_LIGHT) {
+		ret = hub_light_set_scale(sensor, 1000);
+		if (ret)
+			return ret;
+	}
 
 	ret = devm_iio_kfifo_buffer_setup(hub->dev, indio_dev, &hub_buffer_ops);
 	if (ret)
