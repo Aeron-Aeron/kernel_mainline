@@ -32,7 +32,7 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6877_camera[] = {
 		},
 		.pwr_sta_offs = 0x0ef0,
 		.pwr_sta2nd_offs = 0x0ef4,
-		.caps = MTK_SCPD_KEEP_DEFAULT_OFF,
+		.caps = MTK_SCPD_KEEP_DEFAULT_OFF | MTK_SCPD_ACTIVE_WAKEUP,
 	},
 	[MT6877_POWER_DOMAIN_AUDIO] = {
 		.name = "audio",
