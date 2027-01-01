@@ -1110,6 +1110,7 @@ static int mt6877_cam_init_video(struct mt6877_cam *cam)
 	q->mem_ops = &vb2_dma_contig_memops;
 	q->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
 	q->min_queued_buffers = 1;
+	q->allow_cache_hints = 1;
 	q->lock = &cam->lock;
 	q->dev = cam->dev;
 	ret = vb2_queue_init(q);
